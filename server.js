@@ -53,6 +53,24 @@ async function fbGet(url, token) {
   if (j.error) throw new Error(j.error.message || 'Graph API error');
   return j;
 }
+// Try the account's main token; if Meta rejects it, try the backup token.
+async function fbGetAcc(url, acc) {
+  try { return await fbGet(url, acc.token); }
+  catch (e) {
+    if (acc.altToken && acc.altToken !== acc.token) return await fbGet(url, acc.altToken);
+    throw e;
+  }
+}
+async function fbPagedAcc(url, acc, maxPages = 5) {
+  let out = [];
+  let next = url;
+  for (let i = 0; i < maxPages && next; i++) {
+    const j = await fbGetAcc(next, acc);
+    out = out.concat(j.data || []);
+    next = j.paging && j.paging.next ? j.paging.next.replace(/[?&]access_token=[^&]+/, '') : null;
+  }
+  return out;
+}
 async function fbPaged(url, token, maxPages = 5) {
   let out = [];
   let next = url;
@@ -128,10 +146,19 @@ app.get('/auth/callback', async (req, res) => {
     }
     if (!ig) throw new Error('No Instagram professional account found for this login. [' + debug.join(' | ') + '] Make sure the Instagram account is Professional and linked to a Facebook Page.');
 
-    // 3) upsert the account (multiple accounts supported)
+    // 3) pick the token that can actually read this Instagram account
+    //    (test both the user token and the Page token; keep the other as backup)
+    let mainToken = userToken, altToken = pageToken || null;
+    const testRead = async (t) => { try { await fbGet(GRAPH + '/' + ig.id + '?fields=username', t); return true; } catch { return false; } };
+    if (!(await testRead(mainToken)) && altToken && (await testRead(altToken))) {
+      mainToken = altToken; altToken = userToken;
+    }
+
+    // 4) upsert the account (multiple accounts supported)
     const db = load();
     const acc = {
-      token: pageToken || userToken,
+      token: mainToken,
+      altToken,
       user_id: String(ig.id),
       username: ig.username || '',
       connected_at: Date.now(),
@@ -161,7 +188,7 @@ app.post('/auth/disconnect', (req, res) => {
 });
 
 // ---------- dashboard data ----------
-async function fetchMediaInsights(igId, mediaId, token) {
+async function fetchMediaInsights(igId, mediaId, acc) {
   const sets = [
     ['views', 'reach', 'impressions', 'likes', 'comments', 'shares', 'saved', 'total_interactions', 'ig_reels_avg_watch_time', 'ig_reels_video_view_total_time', 'profile_visits', 'follows'],
     ['views', 'reach', 'likes', 'comments', 'shares', 'saved'],
@@ -169,7 +196,7 @@ async function fetchMediaInsights(igId, mediaId, token) {
   ];
   for (const set of sets) {
     try {
-      const j = await fbGet(GRAPH + '/' + mediaId + '/insights?metric=' + set.join(','), token);
+      const j = await fbGetAcc(GRAPH + '/' + mediaId + '/insights?metric=' + set.join(','), acc);
       const out = {};
       for (const d of (j.data || [])) out[d.name] = d.values && d.values[0] ? d.values[0].value : 0;
       if (Object.keys(out).length) return out;
@@ -186,18 +213,18 @@ app.get('/api/me', async (req, res) => {
     const igId = acc.user_id;
     let me;
     try {
-      me = await fbGet(GRAPH + '/' + igId + '?fields=username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography,website', acc.token);
+      me = await fbGetAcc(GRAPH + '/' + igId + '?fields=username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography,website', acc);
     } catch {
       // Some tokens/app setups reject the account_type field — retry without it.
-      me = await fbGet(GRAPH + '/' + igId + '?fields=username,name,profile_picture_url,followers_count,follows_count,media_count,biography,website', acc.token);
+      me = await fbGetAcc(GRAPH + '/' + igId + '?fields=username,name,profile_picture_url,followers_count,follows_count,media_count,biography,website', acc);
       me.account_type = 'Professional';
     }
-    const media = await fbPaged(GRAPH + '/' + igId + '/media?fields=id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count,username', acc.token, 3);
+    const media = await fbPagedAcc(GRAPH + '/' + igId + '/media?fields=id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count,username', acc, 3);
 
     let totalViews = 0, totalLikes = 0, totalComments = 0;
     const mediaWith = [];
     for (const m of media.slice(0, 50)) {
-      const ins = await fetchMediaInsights(igId, m.id, acc.token);
+      const ins = await fetchMediaInsights(igId, m.id, acc);
       const views = ins.views ?? ins.plays ?? 0;
       totalViews += views || 0;
       totalLikes += m.like_count || 0;
@@ -207,7 +234,7 @@ app.get('/api/me', async (req, res) => {
 
     let accountInsights = null;
     try {
-      const j = await fbGet(GRAPH + '/' + igId + '/insights?metric=reach,views,profile_views,accounts_engaged,total_interactions,follows_and_unfollows&period=day', acc.token);
+      const j = await fbGetAcc(GRAPH + '/' + igId + '/insights?metric=reach,views,profile_views,accounts_engaged,total_interactions,follows_and_unfollows&period=day', acc);
       accountInsights = {};
       for (const d of (j.data || [])) {
         const vals = d.values || [];
@@ -238,7 +265,7 @@ app.get('/api/audience', async (req, res) => {
   for (const m of metrics) {
     try {
       const extra = m === 'follower_demographics' ? '&breakdown=country' : '';
-      const j = await fbGet(GRAPH + '/' + acc.user_id + '/insights?metric=' + m + '&period=lifetime' + extra, acc.token);
+      const j = await fbGetAcc(GRAPH + '/' + acc.user_id + '/insights?metric=' + m + '&period=lifetime' + extra, acc);
       for (const d of (j.data || [])) {
         const v = d.values && d.values[d.values.length - 1] ? d.values[d.values.length - 1].value : null;
         const rows = [];
@@ -271,11 +298,11 @@ app.get('/api/media/:id', async (req, res) => {
   for (const acc of candidates) {
     if (!acc) continue;
     try {
-      const m = await fbGet(GRAPH + '/' + req.params.id + '?fields=id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count,username,owner', acc.token);
-      const insights = await fetchMediaInsights(acc.user_id, req.params.id, acc.token);
+      const m = await fbGetAcc(GRAPH + '/' + req.params.id + '?fields=id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count,username,owner', acc);
+      const insights = await fetchMediaInsights(acc.user_id, req.params.id, acc);
       let comments = [];
       try {
-        comments = await fbPaged(GRAPH + '/' + req.params.id + '/comments?fields=id,text,username,timestamp,like_count,replies{id,text,username,timestamp,like_count}', acc.token, 3);
+        comments = await fbPagedAcc(GRAPH + '/' + req.params.id + '/comments?fields=id,text,username,timestamp,like_count,replies{id,text,username,timestamp,like_count}', acc, 3);
       } catch { comments = []; }
       return res.json({ media: m, insights, comments });
     } catch (e) { lastErr = e; }
@@ -289,8 +316,8 @@ function parseShortcode(url) {
   return m ? m[1] : null;
 }
 async function takeSnapshot(item, acc) {
-  const m = await fbGet(GRAPH + '/' + item.id + '?fields=like_count,comments_count', acc.token);
-  const ins = await fetchMediaInsights(acc.user_id, item.id, acc.token);
+  const m = await fbGetAcc(GRAPH + '/' + item.id + '?fields=like_count,comments_count', acc);
+  const ins = await fetchMediaInsights(acc.user_id, item.id, acc);
   const snap = {
     t: Date.now(),
     views: ins.views ?? ins.plays ?? 0,
@@ -328,7 +355,7 @@ app.post('/api/track', async (req, res) => {
   const sc = parseShortcode(req.body?.url);
   if (!sc) return res.status(400).json({ error: 'Please paste a valid Instagram video/reel link.' });
   try {
-    const media = await fbPaged(GRAPH + '/' + acc.user_id + '/media?fields=id,caption,permalink,thumbnail_url,media_url,media_type', acc.token, 5);
+    const media = await fbPagedAcc(GRAPH + '/' + acc.user_id + '/media?fields=id,caption,permalink,thumbnail_url,media_url,media_type', acc, 5);
     const found = media.find((m) => (m.permalink || '').includes('/' + sc + '/') || (m.permalink || '').endsWith('/' + sc));
     if (!found) return res.status(404).json({ error: 'This video is not on the connected account @' + (acc.username || '') + '. Only videos of a connected account can be submitted.' });
     const existing = db.tracked.find((t) => t.id === found.id);
@@ -352,7 +379,7 @@ app.get('/api/account-media', async (req, res) => {
   const acc = getAccount(db, req.query.account);
   if (!acc) return res.json({ connected: false, media: [] });
   try {
-    const media = await fbPaged(GRAPH + '/' + acc.user_id + '/media?fields=id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count', acc.token, 5);
+    const media = await fbPagedAcc(GRAPH + '/' + acc.user_id + '/media?fields=id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count', acc, 5);
     const trackedIds = new Set(db.tracked.filter((t) => t.accountId === acc.user_id).map((t) => t.id));
     res.json({ connected: true, media: media.map((m) => ({ ...m, tracked: trackedIds.has(m.id) })) });
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -366,7 +393,7 @@ app.post('/api/track-batch', async (req, res) => {
   const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 50) : [];
   if (!ids.length) return res.status(400).json({ error: 'No videos selected.' });
   try {
-    const media = await fbPaged(GRAPH + '/' + acc.user_id + '/media?fields=id,caption,permalink,thumbnail_url,media_url,media_type', acc.token, 5);
+    const media = await fbPagedAcc(GRAPH + '/' + acc.user_id + '/media?fields=id,caption,permalink,thumbnail_url,media_url,media_type', acc, 5);
     let added = 0, already = 0;
     for (const id of ids) {
       const found = media.find((m) => m.id === id);
