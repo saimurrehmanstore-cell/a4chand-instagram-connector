@@ -25,7 +25,11 @@
   .stat b { font-size:20px; display:block; }
   .stat span { color:#9ca3af; font-size:12px; }
   .media-grid { display:grid; grid-template-columns: repeat(auto-fill,minmax(150px,1fr)); gap:12px; margin-top:12px; }
-  .media { background:#0f172a; border:1px solid #1f2937; border-radius:12px; overflow:hidden; cursor:pointer; }
+  .media { background:#0f172a; border:1px solid #1f2937; border-radius:12px; overflow:hidden; cursor:pointer; position:relative; }
+  .media.selected { border:2px solid #d62976; }
+  .media .badge { position:absolute; top:8px; right:8px; background:#d62976; color:#fff; font-size:12px; font-weight:800; border-radius:999px; padding:4px 10px; display:none; }
+  .media.selected .badge { display:block; }
+  .media .badge.tracked { display:block; background:#065f46; }
   .media:hover { border-color:#d62976; }
   .media img { width:100%; height:150px; object-fit:cover; display:block; background:#1f2937; }
   .media .info { padding:10px; font-size:12px; color:#d1d5db; }
@@ -111,6 +115,15 @@
         <button class="btn small" id="trackBtn" style="padding:12px 22px">Submit</button>
       </div>
       <div id="trackMsg" class="muted" style="margin-top:8px"></div>
+
+      <h3 style="margin-top:22px">🎬 Or pick from this account's videos — tap to select</h3>
+      <p class="muted">All posts and videos of the selected account are shown below automatically. Tap one, two, three — as many as you want — they highlight, then press Submit Selected. Videos already being tracked are marked ✅ Tracking.</p>
+      <div class="media-grid" id="pickGrid"></div>
+      <div class="muted" id="pickEmpty" style="display:none">No posts yet on this account.</div>
+      <div class="row"><button class="btn" id="pickSubmit" disabled>Submit selected (0)</button></div>
+      <div id="pickMsg" class="muted" style="margin-top:8px"></div>
+
+      <h3 style="margin-top:22px">🎯 Videos being tracked</h3>
       <div id="trackedList" style="margin-top:12px"></div>
     </div>
   </div>
@@ -213,7 +226,7 @@ function showView(v) {
   document.querySelectorAll('.navitem').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
   $('sidebar').classList.remove('open');
   $('scrim').classList.remove('open');
-  if (v === 'submit') loadTracked();
+  if (v === 'submit') { loadTracked(); loadAccountMedia(); }
   if (v === 'accounts') renderAccounts();
   window.scrollTo({ top: 0 });
 }
@@ -401,7 +414,60 @@ async function loadTracked() {
     }).join('');
   } catch { box.innerHTML = '<p class="muted">Could not load tracked videos.</p>'; }
 }
-$('trackAccount').onchange = () => loadTracked();
+$('trackAccount').onchange = () => { SELECTED.clear(); updatePickBtn(); loadTracked(); loadAccountMedia(); };
+
+// ---------- tap-to-select picker ----------
+const SELECTED = new Set();
+function updatePickBtn() {
+  $('pickSubmit').disabled = SELECTED.size === 0;
+  $('pickSubmit').textContent = 'Submit selected (' + SELECTED.size + ')';
+}
+async function loadAccountMedia() {
+  const grid = $('pickGrid');
+  const accId = $('trackAccount').value || ACTIVE || '';
+  grid.innerHTML = '<p class="muted">Loading this account\'s videos…</p>';
+  try {
+    const res = await fetch('/api/account-media?account=' + encodeURIComponent(accId));
+    const d = await res.json();
+    if (!d.connected) { grid.innerHTML = '<p class="muted">Connect an account first.</p>'; return; }
+    const media = d.media || [];
+    $('pickEmpty').style.display = media.length ? 'none' : '';
+    grid.innerHTML = '';
+    for (const m of media) {
+      const el = document.createElement('div');
+      el.className = 'media';
+      el.innerHTML = `<span class="badge ${m.tracked ? 'tracked' : ''}">${m.tracked ? '✅ Tracking' : '✓ Selected'}</span><img src="${esc(m.thumbnail_url || m.media_url || '')}" alt="">
+        <div class="info">
+          <div>${esc((m.caption || 'Untitled').slice(0, 60))}</div>
+          <div style="margin-top:6px">❤️ ${fmt(m.like_count)} • 💬 ${fmt(m.comments_count)}</div>
+          <div class="muted">${esc(m.media_product_type || m.media_type || '')} • ${m.timestamp ? new Date(m.timestamp).toLocaleDateString('en-GB') : ''}</div>
+        </div>`;
+      if (!m.tracked) {
+        el.onclick = () => {
+          if (SELECTED.has(m.id)) { SELECTED.delete(m.id); el.classList.remove('selected'); }
+          else { SELECTED.add(m.id); el.classList.add('selected'); }
+          updatePickBtn();
+        };
+      }
+      grid.appendChild(el);
+    }
+  } catch { grid.innerHTML = '<p class="muted">Could not load this account\'s videos.</p>'; }
+}
+$('pickSubmit').onclick = async () => {
+  if (!SELECTED.size) return;
+  $('pickSubmit').disabled = true;
+  $('pickMsg').textContent = 'Submitting ' + SELECTED.size + ' video(s)…';
+  try {
+    const res = await fetch('/api/track-batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: $('trackAccount').value, ids: [...SELECTED] }) });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || 'Failed');
+    $('pickMsg').textContent = '✅ Done! ' + d.added + ' video(s) added to tracking' + (d.already ? ', ' + d.already + ' were already tracked' : '') + '. Counts will update every hour, on the hour.';
+    SELECTED.clear();
+    updatePickBtn();
+    loadAccountMedia();
+    loadTracked();
+  } catch (e) { $('pickMsg').textContent = '⚠️ ' + e.message; updatePickBtn(); }
+};
 
 $('trackBtn').onclick = async () => {
   const url = $('trackUrl').value.trim();

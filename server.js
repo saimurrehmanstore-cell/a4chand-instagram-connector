@@ -346,6 +346,46 @@ app.post('/api/track', async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// Light list of an account's own posts/videos (for tap-to-select submit).
+app.get('/api/account-media', async (req, res) => {
+  const db = load();
+  const acc = getAccount(db, req.query.account);
+  if (!acc) return res.json({ connected: false, media: [] });
+  try {
+    const media = await fbPaged(GRAPH + '/' + acc.user_id + '/media?fields=id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count', acc.token, 5);
+    const trackedIds = new Set(db.tracked.filter((t) => t.accountId === acc.user_id).map((t) => t.id));
+    res.json({ connected: true, media: media.map((m) => ({ ...m, tracked: trackedIds.has(m.id) })) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Submit several of the account's own videos at once (tap-to-select).
+app.post('/api/track-batch', async (req, res) => {
+  const db = load();
+  const acc = getAccount(db, req.body?.account);
+  if (!acc) return res.status(401).json({ error: 'Connect an Instagram account first.' });
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 50) : [];
+  if (!ids.length) return res.status(400).json({ error: 'No videos selected.' });
+  try {
+    const media = await fbPaged(GRAPH + '/' + acc.user_id + '/media?fields=id,caption,permalink,thumbnail_url,media_url,media_type', acc.token, 5);
+    let added = 0, already = 0;
+    for (const id of ids) {
+      const found = media.find((m) => m.id === id);
+      if (!found) continue; // not on this account — skip
+      if (db.tracked.find((t) => t.id === found.id)) { already++; continue; }
+      const item = {
+        id: found.id, accountId: acc.user_id, title: '',
+        permalink: found.permalink, caption: (found.caption || '').slice(0, 200),
+        thumb: found.thumbnail_url || found.media_url || '', addedAt: Date.now(), lastAt: null, snapshots: [],
+      };
+      await takeSnapshot(item, acc);
+      db.tracked.push(item);
+      added++;
+    }
+    save(db);
+    res.json({ ok: true, added, already });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 app.get('/api/tracked', (req, res) => {
   const db = load();
   if (!db.accounts.length) return res.json({ connected: false, items: [] });
