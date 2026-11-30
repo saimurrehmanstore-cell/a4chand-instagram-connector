@@ -102,6 +102,12 @@ app.get('/auth/callback', async (req, res) => {
         if (ig) break;
       }
     }
+    if (!ig && process.env.IG_USER_ID) {
+      try {
+        const prof = await fbGet(`${GRAPH}/${process.env.IG_USER_ID}`, userToken, { fields: IG_FIELDS });
+        if (prof && prof.id) { ig = prof; debug.push('found via IG_USER_ID direct'); }
+      } catch (e) { debug.push(`direct IG_USER_ID error: ${e.message}`); }
+    }
     if (!ig) {
       return res.status(400).send(`<html><body style="font-family:system-ui;background:#0b1220;color:#e5e7eb;padding:24px"><h2>No Instagram account found</h2><p>Your login worked, but no Instagram professional account linked to a Facebook Page was found. Please make sure:</p><p>1) Your Instagram account is Professional (Creator or Business).<br>2) It is linked to a Facebook Page (Instagram app → Settings → Accounts Center, or the Page settings → Linked accounts).</p><p>Then come back and tap Connect again.</p><p style="color:#6b7280;font-size:12px">Debug: ${debug.join(' | ')}</p><p><a style="color:#93c5fd" href="/">← Back to the app</a></p></body></html>`);
     }
