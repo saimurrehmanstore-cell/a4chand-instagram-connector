@@ -66,22 +66,41 @@ app.get('/auth/callback', async (req, res) => {
     if (!tj.access_token) throw new Error('Token exchange failed');
     const userToken = tj.access_token;
     const expiresAt = Date.now() + (tj.expires_in || 5184000) * 1000;
-    // Find the Instagram professional account linked to one of the user's Pages
-    const pages = await fbGet(`${GRAPH}/me/accounts`, userToken, {
-      fields: 'id,name,access_token,instagram_business_account{id,username,name,profile_picture_url,followers_count,follows_count,media_count}',
-      limit: '50',
-    });
-    const page = (pages.data || []).find((p) => p.instagram_business_account);
-    if (!page) {
+    // Find the Instagram professional account granted in the dialog.
+    // First try Pages -> instagram_business_account; the Unified Login configuration
+    // grants Instagram assets directly (Pages are not part of it), so also look
+    // through the user's businesses for their Instagram accounts.
+    let ig = null;
+    let pageToken = null;
+    try {
+      const pages = await fbGet(`${GRAPH}/me/accounts`, userToken, {
+        fields: 'id,name,access_token,instagram_business_account{id,username,name,profile_picture_url,followers_count,follows_count,media_count}',
+        limit: '50',
+      });
+      const page = (pages.data || []).find((p) => p.instagram_business_account);
+      if (page) { ig = page.instagram_business_account; pageToken = page.access_token; }
+    } catch {}
+    if (!ig) {
+      try {
+        const biz = await fbGet(`${GRAPH}/me/businesses`, userToken, { fields: 'id,name', limit: '50' });
+        for (const b of biz.data || []) {
+          try {
+            const ias = await fbGet(`${GRAPH}/${b.id}/instagram_accounts`, userToken, {
+              fields: 'id,username,name,profile_picture_url,followers_count,follows_count,media_count', limit: '50',
+            });
+            if (ias.data && ias.data.length) { ig = ias.data[0]; break; }
+          } catch {}
+        }
+      } catch {}
+    }
+    if (!ig) {
       return res.status(400).send(`<html><body style="font-family:system-ui;background:#0b1220;color:#e5e7eb;padding:24px"><h2>No Instagram account found</h2><p>Your login worked, but no Instagram professional account linked to a Facebook Page was found. Please make sure:</p><p>1) Your Instagram account is Professional (Creator or Business).<br>2) It is linked to a Facebook Page (Instagram app → Settings → Accounts Center, or the Page settings → Linked accounts).</p><p>Then come back and tap Connect again.</p><p><a style="color:#93c5fd" href="/">← Back to the app</a></p></body></html>`);
     }
-    const ig = page.instagram_business_account;
     const db = load();
     db.account = {
-      token: page.access_token || userToken,
+      token: pageToken || userToken,
       userToken,
       expiresAt,
-      page_id: page.id,
       user_id: ig.id,
       username: ig.username,
       connected_at: new Date().toISOString(),
