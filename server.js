@@ -1,303 +1,367 @@
-// A4CHAND Instagram Connector — single-file server
-// Connect an Instagram professional (Creator/Business) account via Meta Unified Login
-// (Facebook Login for Business with a configuration), then show profile, followers,
-// media with views/likes/comments and insights.
+// A4CHAND Instagram Connector
+// Flow: Connect -> Facebook Login for Business (Unified login, config_id)
+// -> callback exchanges the code at graph.facebook.com -> finds the Instagram
+// professional account linked to the user's Page / Business -> professional
+// dashboard + Submit a Video tracking (hourly counts + per-metric graphs).
+// Multiple Instagram accounts can be connected, one per Connect run.
+
 const express = require('express');
-const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
 const app = express();
+const PORT = process.env.PORT || 3000;
+
+const CLIENT_ID = process.env.IG_CLIENT_ID || '';
+const CLIENT_SECRET = process.env.IG_CLIENT_SECRET || '';
+const CONFIG_ID = process.env.FB_CONFIG_ID || '1478549670913868';
+const FIXED_IG_USER_ID = process.env.IG_USER_ID || '';
+
+const GRAPH = 'https://graph.facebook.com/v21.0';
+const DATA_FILE = path.join(__dirname, 'data.json');
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-const PORT = process.env.PORT || 3000;
-const IG_ID = process.env.IG_CLIENT_ID || '';
-const IG_SECRET = process.env.IG_CLIENT_SECRET || '';
-const CONFIG_ID = process.env.FB_CONFIG_ID || '1478549670913868';
-const GRAPH = 'https://graph.facebook.com/v21.0';
-
-const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
-function load() { try { const d = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); if (!Array.isArray(d.tracked)) d.tracked = []; return d; } catch { return { account: null, tracked: [] }; } }
-function save(db) { try { fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2)); } catch {} }
-
-function baseUrl(req) {
-  const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0];
-  return `${proto}://${req.headers.host}`;
+// ---------- storage ----------
+function load() {
+  try {
+    const d = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    if (!Array.isArray(d.tracked)) d.tracked = [];
+    if (!Array.isArray(d.accounts)) d.accounts = d.account ? [d.account] : [];
+    delete d.account;
+    return d;
+  } catch { return { accounts: [], tracked: [] }; }
 }
-function redirectUri(req) { return `${baseUrl(req)}/auth/callback`; }
+function save(db) { fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2)); }
+function getAccount(db, id) {
+  if (!db.accounts.length) return null;
+  return db.accounts.find((a) => a.user_id === id) || db.accounts[0];
+}
 
-async function fbGet(url, token, params = {}) {
-  const u = new URL(url);
-  Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v));
-  if (token) u.searchParams.set('access_token', token);
-  const r = await fetch(u);
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error?.message || `Meta API error ${r.status}`);
+// ---------- helpers ----------
+function baseUrl(req) {
+  const proto = req.headers['x-forwarded-proto'] || req.protocol;
+  return proto + '://' + req.get('host');
+}
+function redirectUri(req) { return baseUrl(req) + '/auth/callback'; }
+
+async function fbGet(url, token) {
+  const sep = url.includes('?') ? '&' : '?';
+  const r = await fetch(url + sep + 'access_token=' + encodeURIComponent(token));
+  const j = await r.json();
+  if (j.error) throw new Error(j.error.message || 'Graph API error');
   return j;
 }
-
-// ---------- OAuth (Facebook Login for Business / Unified Login) ----------
-app.get('/auth/connect', (req, res) => {
-  if (!IG_ID || !IG_SECRET) {
-    return res.status(503).send(`<html><body style="font-family:system-ui;background:#0b1220;color:#e5e7eb;padding:24px"><h2>Setup pending</h2><p>The App ID and App Secret are not set yet on the server (Railway variables <b>IG_CLIENT_ID</b> and <b>IG_CLIENT_SECRET</b>). Once they are added, this Connect button will open the official login and Authorize screen.</p><p><a style="color:#93c5fd" href="/">← Back to the app</a></p></body></html>`);
+async function fbPaged(url, token, maxPages = 5) {
+  let out = [];
+  let next = url;
+  for (let i = 0; i < maxPages && next; i++) {
+    const j = await fbGet(next, token);
+    out = out.concat(j.data || []);
+    next = j.paging && j.paging.next ? j.paging.next.replace(/[?&]access_token=[^&]+/, '') : null;
   }
-  const state = crypto.randomBytes(16).toString('hex');
-  const u = new URL('https://www.facebook.com/dialog/oauth');
-  u.searchParams.set('client_id', IG_ID);
-  u.searchParams.set('config_id', CONFIG_ID);
-  u.searchParams.set('redirect_uri', redirectUri(req));
-  u.searchParams.set('response_type', 'code');
-  u.searchParams.set('override_default_response_type', 'true');
-  u.searchParams.set('state', state);
-  res.redirect(u.toString());
+  return out;
+}
+const pick = (obj, keys) => { const o = {}; for (const k of keys) if (obj && obj[k] !== undefined) o[k] = obj[k]; return o; };
+
+// ---------- connect flow ----------
+app.get('/auth/connect', (req, res) => {
+  if (!CLIENT_ID) return res.status(500).send('Server is missing IG_CLIENT_ID / IG_CLIENT_SECRET variables.');
+  const url = 'https://www.facebook.com/dialog/oauth'
+    + '?client_id=' + encodeURIComponent(CLIENT_ID)
+    + '&config_id=' + encodeURIComponent(CONFIG_ID)
+    + '&redirect_uri=' + encodeURIComponent(redirectUri(req))
+    + '&response_type=code';
+  res.redirect(url);
 });
 
 app.get('/auth/callback', async (req, res) => {
+  const { code, error, error_description } = req.query;
+  if (error) return res.status(400).send('Instagram connect failed: ' + (error_description || error));
+  if (!code) return res.status(400).send('No authorization code received.');
   try {
-    const { code, error, error_description } = req.query;
-    if (error) throw new Error(error_description || error);
-    if (!code) throw new Error('No code returned from Meta');
-    // Exchange code -> user access token
-    const tj = await fbGet(`${GRAPH}/oauth/access_token`, null, {
-      client_id: IG_ID, client_secret: IG_SECRET, code: String(code),
-      redirect_uri: redirectUri(req),
+    // 1) exchange code -> user access token
+    const tokRes = await fetch(GRAPH + '/oauth/access_token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: CLIENT_ID,
+        client_secret: CLIENT_SECRET,
+        redirect_uri: redirectUri(req),
+        code,
+      }),
     });
-    if (!tj.access_token) throw new Error('Token exchange failed');
-    const userToken = tj.access_token;
-    const expiresAt = Date.now() + (tj.expires_in || 5184000) * 1000;
-    // Find the Instagram professional account granted in the dialog.
-    // First try Pages -> instagram_business_account; the Unified Login configuration
-    // grants Instagram assets directly (Pages are not part of it), so also look
-    // through the user's businesses for their Instagram accounts.
-    let ig = null;
-    let pageToken = null;
+    const tok = await tokRes.json();
+    if (!tok.access_token) throw new Error('Token exchange failed: ' + JSON.stringify(tok.error || tok));
+    const userToken = tok.access_token;
+
+    // 2) find the Instagram professional account (Page -> Business -> fixed id)
+    let ig = null, pageToken = null;
     const debug = [];
-    const IG_FIELDS = 'id,username,name,profile_picture_url,followers_count,follows_count,media_count';
     try {
-      const pages = await fbGet(`${GRAPH}/me/accounts`, userToken, {
-        fields: `id,name,access_token,instagram_business_account{${IG_FIELDS}}`,
-        limit: '50',
-      });
-      debug.push(`pages: ${(pages.data || []).length}`);
-      const page = (pages.data || []).find((p) => p.instagram_business_account);
-      if (page) { ig = page.instagram_business_account; pageToken = page.access_token; }
-    } catch (e) { debug.push(`pages error: ${e.message}`); }
-    if (!ig) {
-      const bizIds = [];
-      try {
-        const biz = await fbGet(`${GRAPH}/me/businesses`, userToken, { fields: 'id,name', limit: '50' });
-        debug.push(`businesses: ${(biz.data || []).length}`);
-        for (const b of biz.data || []) bizIds.push(b.id);
-      } catch (e) { debug.push(`businesses error: ${e.message}`); }
-      for (const extra of ['1799152947985360', '2377754179678185']) if (!bizIds.includes(extra)) bizIds.push(extra);
-      for (const bid of bizIds) {
-        for (const edge of ['owned_instagram_accounts', 'client_instagram_accounts', 'instagram_accounts']) {
-          try {
-            const ias = await fbGet(`${GRAPH}/${bid}/${edge}`, userToken, { fields: IG_FIELDS, limit: '50' });
-            debug.push(`${edge}@${bid}: ${(ias.data || []).length}`);
-            if (ias.data && ias.data.length) { ig = ias.data[0]; debug.push(`found via ${edge}`); break; }
-          } catch (e) { debug.push(`${edge}@${bid} error: ${e.message}`); }
-        }
-        if (ig) break;
+      const pages = await fbPaged(GRAPH + '/me/accounts?fields=name,access_token,instagram_business_account{id,username,name}', userToken, 3);
+      debug.push('pages:' + pages.length);
+      for (const p of pages) {
+        if (p.instagram_business_account) { ig = p.instagram_business_account; pageToken = p.access_token; break; }
       }
-    }
-    if (!ig && process.env.IG_USER_ID) {
-      try {
-        const prof = await fbGet(`${GRAPH}/${process.env.IG_USER_ID}`, userToken, { fields: IG_FIELDS });
-        if (prof && prof.id) { ig = prof; debug.push('found via IG_USER_ID direct'); }
-      } catch (e) { debug.push(`direct IG_USER_ID error: ${e.message}`); }
-    }
+    } catch (e) { debug.push('pages err: ' + e.message); }
     if (!ig) {
-      return res.status(400).send(`<html><body style="font-family:system-ui;background:#0b1220;color:#e5e7eb;padding:24px"><h2>No Instagram account found</h2><p>Your login worked, but no Instagram professional account linked to a Facebook Page was found. Please make sure:</p><p>1) Your Instagram account is Professional (Creator or Business).<br>2) It is linked to a Facebook Page (Instagram app → Settings → Accounts Center, or the Page settings → Linked accounts).</p><p>Then come back and tap Connect again.</p><p style="color:#6b7280;font-size:12px">Debug: ${debug.join(' | ')}</p><p><a style="color:#93c5fd" href="/">← Back to the app</a></p></body></html>`);
+      try {
+        const biz = await fbGet(GRAPH + '/me/businesses?fields=id', userToken);
+        debug.push('businesses:' + ((biz.data || []).length));
+        for (const b of (biz.data || [])) {
+          try {
+            const owned = await fbGet(GRAPH + '/' + b.id + '/owned_instagram_accounts?fields=id,username,name', userToken);
+            if ((owned.data || []).length) { ig = owned.data[0]; break; }
+            const client = await fbGet(GRAPH + '/' + b.id + '/client_instagram_accounts?fields=id,username,name', userToken);
+            if ((client.data || []).length) { ig = client.data[0]; break; }
+          } catch (e) { debug.push('biz ' + b.id + ' err: ' + e.message); }
+        }
+      } catch (e) { debug.push('businesses err: ' + e.message); }
     }
+    if (!ig && FIXED_IG_USER_ID) {
+      try {
+        const prof = await fbGet(GRAPH + '/' + FIXED_IG_USER_ID + '?fields=id,username,name', userToken);
+        if (prof && prof.id) { ig = { id: prof.id, username: prof.username, name: prof.name }; debug.push('fixed id ok'); }
+      } catch (e) { debug.push('fixed id err: ' + e.message); }
+    }
+    if (!ig) throw new Error('No Instagram professional account found for this login. [' + debug.join(' | ') + '] Make sure the Instagram account is Professional and linked to a Facebook Page.');
+
+    // 3) upsert the account (multiple accounts supported)
     const db = load();
-    db.account = {
+    const acc = {
       token: pageToken || userToken,
-      userToken,
-      expiresAt,
-      user_id: ig.id,
-      username: ig.username,
-      connected_at: new Date().toISOString(),
+      user_id: String(ig.id),
+      username: ig.username || '',
+      connected_at: Date.now(),
     };
+    const idx = db.accounts.findIndex((a) => a.user_id === acc.user_id);
+    if (idx >= 0) db.accounts[idx] = { ...db.accounts[idx], ...acc };
+    else db.accounts.push(acc);
     save(db);
     res.redirect('/');
   } catch (e) {
-    res.status(500).send(`<html><body style="font-family:system-ui;background:#0b1220;color:#e5e7eb;padding:24px"><h2>Connect Error</h2><p>${e.message}</p><p><a style="color:#93c5fd" href="/">← Back to the app</a></p></body></html>`);
+    res.status(500).send('Could not connect Instagram: ' + e.message);
   }
 });
 
-app.post('/auth/disconnect', (req, res) => { const db = load(); db.account = null; db.tracked = []; save(db); res.json({ ok: true }); });
-
-// Media insights — try the full metric set, then smaller sets (metrics vary by media type)
-async function fetchMediaInsights(mediaId, token) {
-  const sets = [
-    'views,reach,likes,comments,shares,saved,total_interactions,ig_reels_avg_watch_time,ig_reels_video_view_total_time,profile_visits,follows',
-    'views,reach,likes,comments,shares,saved,total_interactions',
-    'impressions,reach,likes,comments,shares,saved',
-    'impressions,reach,engagement,saved',
-  ];
-  for (const metric of sets) {
-    try {
-      const ij = await fbGet(`${GRAPH}/${mediaId}/insights`, token, { metric });
-      const out = {};
-      for (const row of ij.data || []) out[row.name] = row.values?.[0]?.value;
-      if (Object.keys(out).length) return out;
-    } catch {}
+app.post('/auth/disconnect', (req, res) => {
+  const db = load();
+  const id = req.body && req.body.account;
+  if (id) {
+    db.accounts = db.accounts.filter((a) => a.user_id !== id);
+    db.tracked = db.tracked.filter((t) => t.accountId !== id);
+  } else {
+    db.accounts = [];
+    db.tracked = [];
   }
-  return null;
+  save(db);
+  res.json({ ok: true });
+});
+
+// ---------- dashboard data ----------
+async function fetchMediaInsights(igId, mediaId, token) {
+  const sets = [
+    ['views', 'reach', 'impressions', 'likes', 'comments', 'shares', 'saved', 'total_interactions', 'ig_reels_avg_watch_time', 'ig_reels_video_view_total_time', 'profile_visits', 'follows'],
+    ['views', 'reach', 'likes', 'comments', 'shares', 'saved'],
+    ['plays', 'reach', 'impressions'],
+  ];
+  for (const set of sets) {
+    try {
+      const j = await fbGet(GRAPH + '/' + mediaId + '/insights?metric=' + set.join(','), token);
+      const out = {};
+      for (const d of (j.data || [])) out[d.name] = d.values && d.values[0] ? d.values[0].value : 0;
+      if (Object.keys(out).length) return out;
+    } catch { /* try next set */ }
+  }
+  return {};
 }
 
-// ---------- API ----------
 app.get('/api/me', async (req, res) => {
   const db = load();
-  if (!db.account?.token) return res.json({ connected: false, setup: Boolean(IG_ID && IG_SECRET) });
-  const token = db.account.token;
-  const igId = db.account.user_id;
+  const acc = getAccount(db, req.query.account);
+  if (!acc) return res.json({ connected: false, setup: !!(CLIENT_ID && CLIENT_SECRET) });
   try {
-    const prof = await fbGet(`${GRAPH}/${igId}`, token, { fields: 'username,name,profile_picture_url,followers_count,follows_count,media_count' });
-    const me = {
-      user_id: igId,
-      username: prof.username,
-      name: prof.name,
-      account_type: 'Professional',
-      profile_picture_url: prof.profile_picture_url,
-      followers_count: prof.followers_count,
-      follows_count: prof.follows_count,
-      media_count: prof.media_count,
-    };
-    let media = [];
-    try {
-      const mj = await fbGet(`${GRAPH}/${igId}/media`, token, { fields: 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,username', limit: '25' });
-      media = mj.data || [];
-    } catch {}
-    // Per-media insights (views etc.) — best effort, metrics vary by media type
-    for (const m of media.slice(0, 12)) {
-      m.insights = await fetchMediaInsights(m.id, token);
+    const igId = acc.user_id;
+    const me = await fbGet(GRAPH + '/' + igId + '?fields=username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography,website', acc.token);
+    const media = await fbPaged(GRAPH + '/' + igId + '/media?fields=id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count,username', acc.token, 3);
+
+    let totalViews = 0, totalLikes = 0, totalComments = 0;
+    const mediaWith = [];
+    for (const m of media.slice(0, 50)) {
+      const ins = await fetchMediaInsights(igId, m.id, acc.token);
+      const views = ins.views ?? ins.plays ?? 0;
+      totalViews += views || 0;
+      totalLikes += m.like_count || 0;
+      totalComments += m.comments_count || 0;
+      mediaWith.push({ ...m, views, insights: pick(ins, ['reach', 'impressions', 'shares', 'saved', 'total_interactions']) });
     }
-    // Account-level insights — best effort
+
     let accountInsights = null;
     try {
-      const aj = await fbGet(`${GRAPH}/${igId}/insights`, token, { metric: 'reach,views,profile_views,accounts_engaged,total_interactions,follows_and_unfollows', period: 'day' });
+      const j = await fbGet(GRAPH + '/' + igId + '/insights?metric=reach,views,profile_views,accounts_engaged,total_interactions,follows_and_unfollows&period=day', acc.token);
       accountInsights = {};
-      for (const row of aj.data || []) accountInsights[row.name] = row.values?.[row.values.length - 1]?.value;
-    } catch {}
-    res.json({ connected: true, me, media, accountInsights, tokenExpiresAt: db.account.expiresAt });
+      for (const d of (j.data || [])) {
+        const vals = d.values || [];
+        accountInsights[d.name] = vals.length ? vals[vals.length - 1].value : 0;
+      }
+    } catch { accountInsights = null; }
+
+    res.json({
+      connected: true,
+      accounts: db.accounts.map((a) => ({ user_id: a.user_id, username: a.username })),
+      active: acc.user_id,
+      me, media: mediaWith,
+      totals: { views: totalViews, likes: totalLikes, comments: totalComments },
+      accountInsights,
+    });
   } catch (e) {
-    res.json({ connected: true, error: e.message });
+    res.json({ connected: true, error: e.message, accounts: db.accounts.map((a) => ({ user_id: a.user_id, username: a.username })), active: acc.user_id, me: { username: acc.username }, media: [] });
   }
 });
 
-// Full analytics for one video/post: details + all insights + comments
+// Account audience demographics (country / city / age & gender) — best effort.
+app.get('/api/audience', async (req, res) => {
+  const db = load();
+  const acc = getAccount(db, req.query.account);
+  if (!acc) return res.json({ connected: false });
+  const out = { country: [], city: [], genderAge: [] };
+  const metrics = ['audience_country', 'audience_city', 'audience_gender_age', 'follower_demographics'];
+  for (const m of metrics) {
+    try {
+      const extra = m === 'follower_demographics' ? '&breakdown=country' : '';
+      const j = await fbGet(GRAPH + '/' + acc.user_id + '/insights?metric=' + m + '&period=lifetime' + extra, acc.token);
+      for (const d of (j.data || [])) {
+        const v = d.values && d.values[d.values.length - 1] ? d.values[d.values.length - 1].value : null;
+        const rows = [];
+        if (v && typeof v === 'object') {
+          if (Array.isArray(v.results)) {
+            for (const r of v.results) {
+              const dims = (r.dimension_values || []).join(' ');
+              rows.push([dims, r.value || 0]);
+            }
+          } else {
+            for (const k of Object.keys(v)) rows.push([k, v[k]]);
+          }
+        }
+        rows.sort((a, b) => b[1] - a[1]);
+        if (m === 'audience_country' || m === 'follower_demographics') out.country = out.country.length ? out.country : rows.slice(0, 10);
+        if (m === 'audience_city') out.city = rows.slice(0, 10);
+        if (m === 'audience_gender_age') out.genderAge = rows.slice(0, 14);
+      }
+    } catch { /* metric not available yet for this account */ }
+  }
+  res.json({ connected: true, audience: out });
+});
+
+// ---------- single media: full analytics A to Z ----------
 app.get('/api/media/:id', async (req, res) => {
   const db = load();
-  if (!db.account?.token) return res.json({ connected: false, setup: Boolean(IG_ID && IG_SECRET) });
-  const token = db.account.token;
-  const id = String(req.params.id).replace(/[^0-9A-Za-z_]/g, '');
-  try {
-    const media = await fbGet(`${GRAPH}/${id}`, token, {
-      fields: 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,username',
-    });
-    const insights = await fetchMediaInsights(id, token);
-    let comments = [];
+  if (!db.accounts.length) return res.status(401).json({ error: 'Not connected' });
+  const candidates = req.query.account ? [getAccount(db, req.query.account)] : db.accounts;
+  let lastErr = null;
+  for (const acc of candidates) {
+    if (!acc) continue;
     try {
-      const cj = await fbGet(`${GRAPH}/${id}/comments`, token, {
-        fields: 'id,username,text,like_count,timestamp,replies{id,username,text,like_count,timestamp}',
-        limit: '50',
-      });
-      comments = cj.data || [];
-    } catch {}
-    res.json({ connected: true, media, insights, comments });
-  } catch (e) {
-    res.status(500).json({ connected: true, error: e.message });
+      const m = await fbGet(GRAPH + '/' + req.params.id + '?fields=id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count,username,owner', acc.token);
+      const insights = await fetchMediaInsights(acc.user_id, req.params.id, acc.token);
+      let comments = [];
+      try {
+        comments = await fbPaged(GRAPH + '/' + req.params.id + '/comments?fields=id,text,username,timestamp,like_count,replies{id,text,username,timestamp,like_count}', acc.token, 3);
+      } catch { comments = []; }
+      return res.json({ media: m, insights, comments });
+    } catch (e) { lastErr = e; }
   }
+  res.status(500).json({ error: lastErr ? lastErr.message : 'Media not found on any connected account' });
 });
 
-// ---------- Video Tracking (Content-Rewards style) ----------
-async function takeSnapshot(mediaId, token) {
-  const m = await fbGet(`${GRAPH}/${mediaId}`, token, { fields: 'like_count,comments_count' });
-  const ins = (await fetchMediaInsights(mediaId, token)) || {};
-  return {
+// ---------- Submit a Video: tracking ----------
+function parseShortcode(url) {
+  const m = String(url || '').match(/instagram\.com\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/);
+  return m ? m[1] : null;
+}
+async function takeSnapshot(item, acc) {
+  const m = await fbGet(GRAPH + '/' + item.id + '?fields=like_count,comments_count', acc.token);
+  const ins = await fetchMediaInsights(acc.user_id, item.id, acc.token);
+  const snap = {
     t: Date.now(),
-    views: ins.views ?? ins.impressions ?? null,
-    likes: m.like_count ?? ins.likes ?? null,
-    comments: m.comments_count ?? ins.comments ?? null,
-    shares: ins.shares ?? null,
-    saved: ins.saved ?? null,
-    reach: ins.reach ?? null,
+    views: ins.views ?? ins.plays ?? 0,
+    likes: m.like_count || 0,
+    comments: m.comments_count || 0,
+    shares: ins.shares || 0,
+    saved: ins.saved || 0,
+    reach: ins.reach || 0,
   };
+  item.snapshots.push(snap);
+  if (item.snapshots.length > 3000) item.snapshots = item.snapshots.slice(-3000);
+  item.lastAt = snap.t;
+  return snap;
 }
 function summarize(item) {
-  const snaps = item.snapshots || [];
-  const latest = snaps[snaps.length - 1] || null;
-  const first = snaps[0] || null;
-  const hourAgo = Date.now() - 3600 * 1000;
-  let base1h = first;
-  for (const s of snaps) { if (s.t <= hourAgo) base1h = s; else break; }
-  const delta = (a, b, k) => (a && b && a[k] != null && b[k] != null) ? a[k] - b[k] : null;
+  const s = item.snapshots || [];
+  const latest = s.length ? s[s.length - 1] : null;
+  const first = s.length ? s[0] : null;
+  const hourAgo = latest ? s.filter((x) => x.t <= latest.t - 3600 * 1000).pop() || first : null;
+  const diff = (a, b, k) => (a && b ? (a[k] || 0) - (b[k] || 0) : 0);
   return {
-    id: item.id, title: item.title || '', permalink: item.permalink, caption: item.caption, thumb: item.thumb,
-    type: item.type, addedAt: item.addedAt, snapshots: snaps.length,
-    latest, firstAt: first?.t || null,
-    growth1h: { views: delta(latest, base1h, 'views'), likes: delta(latest, base1h, 'likes'), comments: delta(latest, base1h, 'comments') },
-    growthTotal: { views: delta(latest, first, 'views'), likes: delta(latest, first, 'likes'), comments: delta(latest, first, 'comments') },
+    id: item.id, accountId: item.accountId, title: item.title || '', permalink: item.permalink,
+    caption: item.caption, thumb: item.thumb, addedAt: item.addedAt, lastAt: item.lastAt || null,
+    counts: s.length,
+    latest,
+    growth1h: latest ? { views: diff(latest, hourAgo, 'views'), likes: diff(latest, hourAgo, 'likes'), comments: diff(latest, hourAgo, 'comments'), shares: diff(latest, hourAgo, 'shares'), saved: diff(latest, hourAgo, 'saved') } : null,
+    growthTotal: latest ? { views: diff(latest, first, 'views'), likes: diff(latest, first, 'likes'), comments: diff(latest, first, 'comments'), shares: diff(latest, first, 'shares'), saved: diff(latest, first, 'saved') } : null,
   };
 }
 
 app.post('/api/track', async (req, res) => {
   const db = load();
-  if (!db.account?.token) return res.status(400).json({ error: 'Connect your Instagram account first.' });
-  const url = String(req.body?.url || '');
-  const match = url.match(/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]{5,})/);
-  if (!match) return res.status(400).json({ error: 'Please paste a valid Instagram video/post link (instagram.com/reel/... or /p/...).' });
-  const code = match[1];
-  const token = db.account.token;
-  const igId = db.account.user_id;
+  const acc = getAccount(db, req.body?.account);
+  if (!acc) return res.status(401).json({ error: 'Connect an Instagram account first.' });
+  const sc = parseShortcode(req.body?.url);
+  if (!sc) return res.status(400).json({ error: 'Please paste a valid Instagram video/reel link.' });
   try {
-    const mj = await fbGet(`${GRAPH}/${igId}/media`, token, {
-      fields: 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count',
-      limit: '100',
-    });
-    const media = (mj.data || []).find((m) => (m.permalink || '').includes('/' + code));
-    if (!media) return res.status(404).json({ error: 'This video was not found on the connected Instagram account. Only videos of the connected account can be tracked.' });
-    const existing = (db.tracked || []).find((t) => t.id === media.id);
+    const media = await fbPaged(GRAPH + '/' + acc.user_id + '/media?fields=id,caption,permalink,thumbnail_url,media_url,media_type', acc.token, 5);
+    const found = media.find((m) => (m.permalink || '').includes('/' + sc + '/') || (m.permalink || '').endsWith('/' + sc));
+    if (!found) return res.status(404).json({ error: 'This video is not on the connected account @' + (acc.username || '') + '. Only videos of a connected account can be submitted.' });
+    const existing = db.tracked.find((t) => t.id === found.id);
     if (existing) return res.json({ ok: true, already: true, item: summarize(existing) });
     const item = {
-      id: media.id, title: String(req.body?.name || '').trim().slice(0, 120),
-      permalink: media.permalink, caption: (media.caption || '').slice(0, 200),
-      thumb: media.thumbnail_url || media.media_url || '', type: media.media_product_type || media.media_type || '',
-      addedAt: Date.now(), snapshots: [],
+      id: found.id, accountId: acc.user_id,
+      title: String(req.body?.name || '').trim().slice(0, 120),
+      permalink: found.permalink, caption: (found.caption || '').slice(0, 200),
+      thumb: found.thumbnail_url || found.media_url || '', addedAt: Date.now(), lastAt: null, snapshots: [],
     };
-    item.snapshots.push(await takeSnapshot(media.id, token));
+    await takeSnapshot(item, acc);
     db.tracked.push(item);
     save(db);
     res.json({ ok: true, item: summarize(item) });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.get('/api/tracked', (req, res) => {
   const db = load();
-  if (!db.account?.token) return res.json({ connected: false, setup: Boolean(IG_ID && IG_SECRET) });
-  res.json({ connected: true, items: (db.tracked || []).map(summarize) });
+  if (!db.accounts.length) return res.json({ connected: false, items: [] });
+  let items = db.tracked;
+  if (req.query.account) items = items.filter((t) => t.accountId === req.query.account);
+  res.json({ connected: true, items: items.map(summarize) });
 });
 
 app.get('/api/tracked/:id', (req, res) => {
   const db = load();
-  const item = (db.tracked || []).find((t) => t.id === req.params.id);
+  const item = db.tracked.find((t) => t.id === req.params.id);
   if (!item) return res.status(404).json({ error: 'Not found' });
-  res.json({ connected: true, item });
+  res.json({ item: summarize(item), snapshots: item.snapshots });
 });
 
 app.post('/api/tracked/:id/refresh', async (req, res) => {
   const db = load();
-  if (!db.account?.token) return res.status(400).json({ error: 'Not connected' });
-  const item = (db.tracked || []).find((t) => t.id === req.params.id);
+  const item = db.tracked.find((t) => t.id === req.params.id);
   if (!item) return res.status(404).json({ error: 'Not found' });
+  const acc = getAccount(db, item.accountId);
+  if (!acc || acc.user_id !== item.accountId) return res.status(401).json({ error: 'The account for this video is not connected.' });
   try {
-    item.snapshots.push(await takeSnapshot(item.id, db.account.token));
-    if (item.snapshots.length > 2000) item.snapshots = item.snapshots.slice(-2000);
+    await takeSnapshot(item, acc);
     save(db);
     res.json({ ok: true, item: summarize(item) });
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -305,33 +369,32 @@ app.post('/api/tracked/:id/refresh', async (req, res) => {
 
 app.delete('/api/tracked/:id', (req, res) => {
   const db = load();
-  db.tracked = (db.tracked || []).filter((t) => t.id !== req.params.id);
+  db.tracked = db.tracked.filter((t) => t.id !== req.params.id);
   save(db);
   res.json({ ok: true });
 });
 
-// Auto re-count every 15 minutes for all tracked videos
-setInterval(async () => {
-  try {
-    const db = load();
-    if (!db.account?.token || !(db.tracked || []).length) return;
-    for (const item of db.tracked) {
-      try {
-        item.snapshots.push(await takeSnapshot(item.id, db.account.token));
-        if (item.snapshots.length > 2000) item.snapshots = item.snapshots.slice(-2000);
-      } catch {}
-    }
-    save(db);
-  } catch {}
-}, 15 * 60 * 1000);
+// Hourly counting — runs on the hour (3:00, 4:00, 5:00 ...), not from boot time.
+async function runCounts() {
+  const db = load();
+  if (!db.tracked.length) return;
+  let changed = false;
+  for (const item of db.tracked) {
+    const acc = db.accounts.find((a) => a.user_id === item.accountId);
+    if (!acc) continue;
+    try { await takeSnapshot(item, acc); changed = true; } catch { /* skip this round */ }
+  }
+  if (changed) save(db);
+}
+(function scheduleHourly() {
+  const now = new Date();
+  const next = new Date(now);
+  next.setMinutes(0, 0, 0);
+  next.setHours(now.getHours() + 1);
+  setTimeout(() => { runCounts(); setInterval(runCounts, 3600 * 1000); }, next - now);
+})();
 
-// ---------- Static ----------
-app.get('/icon.svg', (req, res) => {
-  res.type('svg').send(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#feda75"/><stop offset=".35" stop-color="#fa7e1e"/><stop offset="65%" stop-color="#d62976"/><stop offset="1" stop-color="#962fbf"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="url(#g)"/><circle cx="32" cy="32" r="13" fill="none" stroke="#fff" stroke-width="4"/><circle cx="45" cy="19" r="3.5" fill="#fff"/></svg>`);
-});
-app.get('/manifest.webmanifest', (req, res) => {
-  res.json({ name: 'A4CHAND Instagram Connector', short_name: 'IG Connector', start_url: '/', display: 'standalone', background_color: '#0b1220', theme_color: '#111827', icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' }] });
-});
+// ---------- pages ----------
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 
-app.listen(PORT, () => console.log(`A4CHAND Instagram Connector running on port ${PORT}`));
+app.listen(PORT, () => console.log('A4CHAND Instagram Connector running on port ' + PORT));

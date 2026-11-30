@@ -1,95 +1,136 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>A4CHAND Instagram Connector</title>
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
-<meta name="theme-color" content="#111827">
 <style>
-  * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-  body { margin: 0; background: #0b1220; color: #e5e7eb; }
-  .wrap { max-width: 880px; margin: 0 auto; padding: 16px; }
-  .card { background: #111827; border: 1px solid #1f2937; border-radius: 16px; padding: 16px; margin-bottom: 14px; }
-  .btn { display: inline-block; background: linear-gradient(45deg,#fa7e1e,#d62976,#962fbf); color: #fff; border: 0; border-radius: 12px; padding: 13px 20px; font-size: 16px; font-weight: 600; cursor: pointer; text-decoration: none; width: 100%; text-align: center; }
-  .btn.secondary { background: #1f2937; }
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  @media (min-width: 640px) { .grid { grid-template-columns: repeat(6, 1fr); } }
-  .stat { background: #0f172a; border: 1px solid #1f2937; border-radius: 12px; padding: 12px; text-align: center; }
-  .stat b { font-size: 20px; display: block; }
-  .stat span { font-size: 11px; color: #9ca3af; }
-  .avatar { width: 72px; height: 72px; border-radius: 50%; background: #d62976; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 700; overflow: hidden; flex: none; }
-  .avatar img { width: 100%; height: 100%; object-fit: cover; }
-  .row { display: flex; gap: 14px; align-items: center; }
-  .muted { color: #9ca3af; font-size: 13px; }
-  .media { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-  .mitem { background: #0f172a; border: 1px solid #1f2937; border-radius: 12px; overflow: hidden; cursor: pointer; }
-  .mitem:hover { border-color: #d62976; }
-  .mitem img { width: 100%; height: 180px; object-fit: cover; display: block; background: #1f2937; }
-  .mitem .body { padding: 10px; font-size: 13px; }
-  .mnums { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
-  .tap { color: #f472b6; font-size: 12px; margin-top: 8px; font-weight: 600; }
-  a { color: #93c5fd; }
-  h1 { font-size: 22px; } h2 { font-size: 17px; margin-top: 0; }
-  .scopes li { margin: 6px 0; }
-  .kv { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid #1f2937; font-size: 14px; }
-  .kv:last-child { border-bottom: 0; }
-  .kv b { font-weight: 700; }
-  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: none; overflow-y: auto; z-index: 50; }
-  .modal .box { max-width: 640px; margin: 24px auto; background: #111827; border: 1px solid #1f2937; border-radius: 16px; padding: 18px; }
-  .modal img.hero { width: 100%; max-height: 380px; object-fit: cover; border-radius: 12px; background: #1f2937; }
-  .agrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 12px 0; }
-  @media (min-width: 640px) { .agrid { grid-template-columns: repeat(3, 1fr); } }
-  .comment { padding: 8px 0; border-bottom: 1px solid #1f2937; font-size: 13px; }
-  .comment:last-child { border-bottom: 0; }
-  .closebtn { background: #1f2937; color: #e5e7eb; border: 0; border-radius: 10px; padding: 10px 16px; cursor: pointer; font-size: 14px; width: 100%; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; background:#0b1220; color:#e5e7eb; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 16px 20px 40px; }
+  .topbar { display:flex; align-items:center; gap:14px; max-width:880px; margin:0 auto; padding:16px 20px 0; }
+  .burger { background:#111827; border:1px solid #1f2937; color:#e5e7eb; width:44px; height:44px; border-radius:12px; font-size:20px; cursor:pointer; }
+  .logo { font-size: 22px; font-weight: 800; background: linear-gradient(90deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { color:#9ca3af; font-size:14px; }
+  .card { background:#111827; border:1px solid #1f2937; border-radius:16px; padding:20px; margin-top:16px; }
+  .btn { display:inline-block; width:100%; text-align:center; padding:14px; border:0; border-radius:12px; color:#fff; font-size:16px; font-weight:700; cursor:pointer; text-decoration:none; background: linear-gradient(90deg,#fa7e1e,#d62976,#962fbf); }
+  .btn.secondary { background:#1f2937; }
+  .btn.small { width:auto; padding:9px 16px; font-size:14px; }
+  .btn:disabled { opacity:.55; cursor:wait; }
+  .muted { color:#9ca3af; font-size:13px; }
+  .profile { display:flex; gap:16px; align-items:center; }
+  .avatar { width:72px; height:72px; border-radius:50%; object-fit:cover; background:#1f2937; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(120px,1fr)); gap:10px; margin-top:16px; }
+  .stat { background:#111827; border:1px solid #1f2937; border-radius:14px; padding:14px; text-align:center; }
+  .stat b { font-size:20px; display:block; }
+  .stat span { color:#9ca3af; font-size:12px; }
+  .media-grid { display:grid; grid-template-columns: repeat(auto-fill,minmax(150px,1fr)); gap:12px; margin-top:12px; }
+  .media { background:#0f172a; border:1px solid #1f2937; border-radius:12px; overflow:hidden; cursor:pointer; }
+  .media:hover { border-color:#d62976; }
+  .media img { width:100%; height:150px; object-fit:cover; display:block; background:#1f2937; }
+  .media .info { padding:10px; font-size:12px; color:#d1d5db; }
+  .kv { display:flex; justify-content:space-between; gap:12px; padding:8px 0; border-bottom:1px solid #1f2937; font-size:14px; }
+  .kv:last-child { border-bottom:0; }
+  .kv b { text-align:right; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; }
+  .row .btn { flex:1; min-width:140px; }
+  .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,.7); display:none; align-items:flex-start; justify-content:center; overflow:auto; padding:24px 12px; z-index:60; }
+  .modal { background:#111827; border:1px solid #374151; border-radius:16px; max-width:720px; width:100%; padding:20px; }
+  .comment { padding:10px 0; border-bottom:1px solid #1f2937; font-size:14px; }
+  .comment:last-child { border-bottom:0; }
+  .reply { margin-left:22px; border-left:2px solid #374151; padding-left:10px; }
+  .track-item { display:flex; gap:12px; background:#0f172a; border:1px solid #1f2937; border-radius:12px; padding:12px; margin-top:10px; flex-wrap:wrap; }
+  .track-item img { width:64px; height:64px; border-radius:10px; object-fit:cover; background:#1f2937; }
+  .chip { display:inline-block; background:#1f2937; border-radius:999px; padding:3px 10px; font-size:12px; margin:2px 4px 2px 0; }
+  .grow { color:#34d399; font-weight:700; }
+  input[type=text], input[type=url], select { background:#0f172a; border:1px solid #1f2937; border-radius:10px; padding:12px; color:#e5e7eb; font-size:14px; }
+  /* sidebar */
+  .sidebar { position:fixed; top:0; left:0; bottom:0; width:270px; background:#0f172a; border-right:1px solid #1f2937; transform:translateX(-100%); transition:transform .25s; z-index:80; padding:20px 16px; }
+  .sidebar.open { transform:translateX(0); }
+  .sidebar h3 { margin:4px 0 14px; font-size:16px; }
+  .navitem { display:block; width:100%; text-align:left; background:transparent; border:0; color:#e5e7eb; font-size:15px; padding:12px 10px; border-radius:10px; cursor:pointer; }
+  .navitem:hover, .navitem.active { background:#1f2937; }
+  .scrim { position:fixed; inset:0; background:rgba(0,0,0,.5); display:none; z-index:70; }
+  .scrim.open { display:block; }
+  /* graph */
+  .gtabs { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
+  .gtab { background:#1f2937; border:1px solid #374151; color:#e5e7eb; border-radius:999px; padding:8px 16px; font-size:14px; font-weight:700; cursor:pointer; }
+  .gtab.active { background:linear-gradient(90deg,#fa7e1e,#d62976); border-color:transparent; color:#fff; }
+  #gReadout { background:#0f172a; border:1px solid #1f2937; border-radius:10px; padding:10px 12px; font-size:14px; min-height:20px; }
+  .acc-row { display:flex; gap:12px; align-items:center; background:#0f172a; border:1px solid #1f2937; border-radius:12px; padding:12px; margin-top:10px; flex-wrap:wrap; }
+  .acc-init { width:48px; height:48px; border-radius:50%; background:linear-gradient(135deg,#fa7e1e,#d62976,#962fbf); display:flex; align-items:center; justify-content:center; font-weight:800; font-size:20px; color:#fff; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>📸 A4CHAND Instagram Connector</h1>
 
-  <!-- CONNECT SCREEN -->
-  <div id="connectCard" class="card" style="display:none">
-    <h2>Connect your Instagram account</h2>
-    <p class="muted">Tap Connect — the official login page will open. Sign in and tap <b>Authorize</b>,
-    and your Instagram account will be connected to this app.</p>
-    <p>Once connected, you get <b>full access</b> to:</p>
-    <ul class="scopes">
-      <li>👤 Your profile — username, name, profile picture, account type</li>
-      <li>📊 Professional dashboard — followers, following, total posts, reach, profile views</li>
-      <li>🎬 Every video / reel / post — tap any video for its <b>full analytics A to Z</b>: views, reach, likes, comments, shares, saves, watch time and all comments</li>
-      <li>💬 Comments management access</li>
-    </ul>
-    <p class="muted">Note: Instagram only allows this full access for <b>Professional accounts (Creator or Business)</b>.
-    If your account is personal, switch it for free in the Instagram app: Settings → Account type → Switch to Professional.</p>
+<div class="sidebar" id="sidebar">
+  <h3>☰ Menu</h3>
+  <button class="navitem" data-view="dashboard">📊 Dashboard</button>
+  <button class="navitem" data-view="accounts">🔗 Accounts — Connect</button>
+  <button class="navitem" data-view="submit">📤 Submit Video</button>
+  <p class="muted" style="margin-top:16px">Connect multiple Instagram accounts, submit their videos, and track views, likes, comments, shares and saves — counted automatically every hour, on the hour.</p>
+</div>
+<div class="scrim" id="scrim"></div>
+
+<div class="topbar">
+  <button class="burger" id="burger" title="Menu">☰</button>
+  <div>
+    <div class="logo">A4CHAND Instagram Connector</div>
+    <div class="sub">Professional dashboard, video analytics and view tracking for your connected Instagram accounts.</div>
+  </div>
+</div>
+
+<div class="wrap">
+  <!-- NOT CONNECTED -->
+  <div class="card" id="connectCard" style="display:none">
+    <h2 style="margin-top:0">Connect your Instagram</h2>
+    <p class="muted">Tap the button, log in, and press Authorize. Your account must be a Professional (Creator or Business) Instagram account. You can connect more accounts later from the ☰ menu → Accounts.</p>
     <a class="btn" href="/auth/connect">Connect Instagram</a>
   </div>
 
-  <!-- DASHBOARD -->
-  <div id="dash" style="display:none">
+  <!-- ACCOUNTS VIEW -->
+  <div id="view-accounts" style="display:none">
     <div class="card">
-      <div class="row">
-        <div class="avatar" id="avatar">IG</div>
-        <div>
-          <div id="profileName" style="font-weight:700; font-size:19px">Instagram</div>
-          <div class="muted" id="profileSub"></div>
-          <div class="muted" id="profileType"></div>
-        </div>
-      </div>
+      <h2 style="margin-top:0">🔗 Connected Accounts</h2>
+      <p class="muted">Every account you connect appears here. To connect another account, tap the button and authorize that Instagram account in the login window (it must be a Professional account linked to a Facebook Page you can access).</p>
+      <div id="accountsList"></div>
+      <div class="row"><a class="btn" href="/auth/connect">＋ Connect Another Account</a></div>
     </div>
+  </div>
 
+  <!-- SUBMIT VIEW -->
+  <div id="view-submit" style="display:none">
     <div class="card">
-      <h2>📤 Submit a Video — start tracking</h2>
-      <p class="muted">Connected account: <b id="submitAccount">@account</b>. Only videos posted on this connected account can be submitted. Write any name for the video, paste its Instagram link, and press Submit — its views, likes, comments, shares and saves will be counted automatically every 15 minutes and the growth graph will keep building.</p>
-      <input id="trackName" type="text" placeholder="Video name (e.g. My first clip)" style="width:100%; background:#0f172a; border:1px solid #1f2937; border-radius:10px; padding:12px; color:#e5e7eb; font-size:14px; margin-bottom:8px">
+      <h2 style="margin-top:0">📤 Submit a Video — start tracking</h2>
+      <p class="muted">Pick the connected account, write any name for the video, paste its Instagram link, and press Submit. Only videos posted on a connected account can be submitted. Views, likes, comments, shares and saves are then counted automatically <b>every hour, on the hour</b> (3:00, 4:00, 5:00 …) and the growth graph keeps building.</p>
+      <label class="muted">Account</label>
+      <select id="trackAccount" style="width:100%; margin:6px 0 10px"></select>
+      <input id="trackName" type="text" placeholder="Video name (e.g. My first clip)" style="width:100%; margin-bottom:8px">
       <div style="display:flex; gap:8px; flex-wrap:wrap">
-        <input id="trackUrl" type="url" placeholder="https://www.instagram.com/reel/..." style="flex:1; min-width:220px; background:#0f172a; border:1px solid #1f2937; border-radius:10px; padding:12px; color:#e5e7eb; font-size:14px">
-        <button class="btn" id="trackBtn" style="width:auto; padding:12px 22px">Submit</button>
+        <input id="trackUrl" type="url" placeholder="https://www.instagram.com/reel/..." style="flex:1; min-width:220px">
+        <button class="btn small" id="trackBtn" style="padding:12px 22px">Submit</button>
       </div>
       <div id="trackMsg" class="muted" style="margin-top:8px"></div>
       <div id="trackedList" style="margin-top:12px"></div>
+    </div>
+  </div>
+
+  <!-- DASHBOARD VIEW -->
+  <div id="view-dashboard" style="display:none">
+    <div class="card">
+      <div class="profile">
+        <img class="avatar" id="profilePic" alt="">
+        <div>
+          <div style="font-size:20px; font-weight:800" id="profileName">Instagram</div>
+          <div class="muted" id="profileSub"></div>
+          <div class="muted" id="profileBio" style="margin-top:4px"></div>
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn secondary" id="refreshBtn">🔄 Refresh</button>
+        <button class="btn secondary" id="switchBtn">🔗 Accounts</button>
+        <button class="btn secondary" id="disconnectBtn">Disconnect this account</button>
+      </div>
     </div>
 
     <div class="grid">
@@ -100,270 +141,359 @@
       <div class="stat"><b id="cLikes">-</b><span>Total Likes</span></div>
       <div class="stat"><b id="cComments">-</b><span>Total Comments</span></div>
     </div>
-    <br>
+
     <div class="card" id="insightsCard" style="display:none">
-      <h2>📈 Professional Dashboard — Account Insights (today)</h2>
-      <div id="insights"></div>
+      <h2 style="margin-top:0">📊 Professional Dashboard — Account Insights</h2>
+      <div id="insightsList"></div>
+    </div>
+
+    <div class="card" id="audienceCard" style="display:none">
+      <h2 style="margin-top:0">🌍 Audience — who is watching</h2>
+      <div id="audienceList"></div>
+      <p class="muted">Instagram gives audience countries and demographics at account level. On a brand-new account this fills in as followers and views grow.</p>
     </div>
 
     <div class="card">
-      <h2>🎬 My Videos & Posts — tap any video for full analytics</h2>
-      <div id="media" class="media"></div>
-      <div id="mediaEmpty" class="muted" style="display:none">No posts found yet. As soon as you publish your first reel or post on this account, it will appear here with its full analytics — views, reach, likes, comments, shares, saves and watch time.</div>
+      <h2 style="margin-top:0">🎬 My Videos & Posts — tap any video for full analytics</h2>
+      <div class="media-grid" id="mediaGrid"></div>
+      <div class="muted" id="mediaEmpty" style="display:none">No posts yet on this account. Post your first reel or video on Instagram, then press Refresh.</div>
     </div>
-
-    <button class="btn secondary" id="refreshBtn">Refresh</button>
-    <p></p>
-    <button class="btn secondary" id="disconnectBtn">Disconnect</button>
   </div>
 
-  <div id="loading" class="card">Loading...</div>
-</div>
-
-<!-- MEDIA DETAIL MODAL -->
-<div id="modal" class="modal">
-  <div class="box">
-    <div id="modalBody">Loading analytics...</div>
-    <p></p>
-    <button class="closebtn" id="modalClose">Close</button>
+  <div class="card" id="loadingCard">
+    <p class="muted" style="margin:0">Loading…</p>
   </div>
 </div>
 
-<!-- TRACKING GRAPH MODAL -->
-<div id="gmodal" class="modal">
-  <div class="box">
-    <div id="graphBody">Loading graph...</div>
-    <p></p>
-    <button class="closebtn" id="graphClose">Close</button>
+<!-- MEDIA ANALYTICS MODAL -->
+<div class="modal-bg" id="modalBg">
+  <div class="modal">
+    <div style="display:flex; justify-content:space-between; align-items:center">
+      <h2 style="margin:0">📈 Video Analytics — A to Z</h2>
+      <button class="btn secondary small" id="modalClose">✕ Close</button>
+    </div>
+    <div id="modalBody" style="margin-top:14px"><p class="muted">Loading full analytics…</p></div>
+  </div>
+</div>
+
+<!-- GRAPH MODAL -->
+<div class="modal-bg" id="graphBg">
+  <div class="modal">
+    <div style="display:flex; justify-content:space-between; align-items:center">
+      <h2 style="margin:0">📈 Growth Graph</h2>
+      <button class="btn secondary small" id="graphClose">✕ Close</button>
+    </div>
+    <div class="muted" id="graphTitle" style="margin-top:6px"></div>
+    <div class="gtabs" id="graphTabs"></div>
+    <div id="gReadout">Move your mouse / finger over the graph points to see the hour and the count.</div>
+    <div id="graphBody" style="margin-top:12px"></div>
+    <h3>🕒 Count history</h3>
+    <div id="graphHistory"></div>
   </div>
 </div>
 
 <script>
 const $ = (id) => document.getElementById(id);
-const fmt = (n) => n == null ? '-' : Number(n).toLocaleString('en-US');
-const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const LABELS = {
-  reach: 'Reach', views: 'Views', profile_views: 'Profile Views', accounts_engaged: 'Accounts Engaged',
-  total_interactions: 'Total Interactions', follows_and_unfollows: 'Follows / Unfollows',
-  impressions: 'Impressions', likes: 'Likes', comments: 'Comments', shares: 'Shares', saved: 'Saves',
-  ig_reels_avg_watch_time: 'Avg Watch Time', ig_reels_video_view_total_time: 'Total Watch Time',
-  profile_visits: 'Profile Visits (from this post)', follows: 'Follows (from this post)', engagement: 'Engagement'
-};
-function dur(ms) {
-  if (ms == null) return '-';
-  const s = Math.round(Number(ms) / 1000);
-  if (s < 60) return s + ' sec';
-  const m = Math.floor(s / 60), r = s % 60;
-  if (m < 60) return m + ' min ' + (r ? r + ' sec' : '');
-  const h = Math.floor(m / 60);
-  return h + ' hr ' + (m % 60) + ' min';
-}
-function metricVal(k, v) {
-  if (k === 'ig_reels_avg_watch_time' || k === 'ig_reels_video_view_total_time') return dur(v);
-  return fmt(v);
-}
+const fmt = (n) => (n === null || n === undefined || n === '') ? '0' : Number(n).toLocaleString('en-US');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtMs = (ms) => { if (!ms) return '—'; const s = Math.round(ms / 1000); const m = Math.floor(s / 60); return m > 0 ? m + 'm ' + (s % 60) + 's' : s + 's'; };
+const hourLabel = (t) => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short' }) + ', ' + new Date(t).toLocaleString('en-US', { hour: 'numeric', hour12: true });
 
-let MEDIA = [];
+let ACCOUNTS = [];
+let ACTIVE = null;
+let CURRENT_VIEW = 'dashboard';
+
+// ---------- sidebar / views ----------
+function showView(v) {
+  CURRENT_VIEW = v;
+  for (const name of ['dashboard', 'accounts', 'submit']) {
+    const el = $('view-' + name);
+    if (el) el.style.display = name === v ? '' : 'none';
+  }
+  document.querySelectorAll('.navitem').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+  $('sidebar').classList.remove('open');
+  $('scrim').classList.remove('open');
+  if (v === 'submit') loadTracked();
+  if (v === 'accounts') renderAccounts();
+  window.scrollTo({ top: 0 });
+}
+$('burger').onclick = () => { $('sidebar').classList.add('open'); $('scrim').classList.add('open'); };
+$('scrim').onclick = () => { $('sidebar').classList.remove('open'); $('scrim').classList.remove('open'); };
+document.querySelectorAll('.navitem').forEach((b) => b.onclick = () => showView(b.dataset.view));
+$('switchBtn').onclick = () => showView('accounts');
+
+// ---------- dashboard ----------
 async function load() {
-  const res = await fetch('/api/me');
-  const data = await res.json();
-  $('loading').style.display = 'none';
-  if (!data.connected) {
-    $('connectCard').style.display = 'block';
-    $('dash').style.display = 'none';
+  const q = ACTIVE ? '?account=' + encodeURIComponent(ACTIVE) : '';
+  const res = await fetch('/api/me' + q);
+  const d = await res.json();
+  $('loadingCard').style.display = 'none';
+  if (!d.connected) {
+    $('connectCard').style.display = '';
+    $('view-dashboard').style.display = 'none';
+    $('view-accounts').style.display = 'none';
+    $('view-submit').style.display = 'none';
     return;
   }
   $('connectCard').style.display = 'none';
-  $('dash').style.display = 'block';
-  if (data.error) { $('mediaEmpty').style.display = 'block'; $('mediaEmpty').textContent = 'Error: ' + data.error; return; }
-
-  const me = data.me || {};
+  ACCOUNTS = d.accounts || [];
+  ACTIVE = d.active || (ACCOUNTS[0] && ACCOUNTS[0].user_id) || null;
+  fillAccountSelects();
+  renderAccounts();
+  if (d.error) { $('mediaEmpty').style.display = ''; $('mediaEmpty').textContent = 'Connected, but Instagram data could not load right now: ' + d.error; showView('dashboard'); return; }
+  const me = d.me || {};
+  $('profilePic').src = me.profile_picture_url || '';
   $('profileName').textContent = me.name || me.username || 'Instagram';
-  $('profileSub').textContent = me.username ? '@' + me.username : '';
-  $('submitAccount').textContent = me.username ? '@' + me.username : '@account';
-  $('profileType').textContent = me.account_type ? 'Account type: ' + me.account_type : '';
-  if (me.profile_picture_url) $('avatar').innerHTML = `<img src="${me.profile_picture_url}" alt="">`;
-  else if (me.username) $('avatar').textContent = me.username.slice(0, 2).toUpperCase();
-
+  $('profileSub').textContent = (me.username ? '@' + me.username : '') + (me.account_type ? ' • Account type: ' + me.account_type : '');
+  $('profileBio').textContent = me.biography || '';
   $('cFollowers').textContent = fmt(me.followers_count);
   $('cFollowing').textContent = fmt(me.follows_count);
   $('cPosts').textContent = fmt(me.media_count);
+  $('cViews').textContent = fmt(d.totals?.views);
+  $('cLikes').textContent = fmt(d.totals?.likes);
+  $('cComments').textContent = fmt(d.totals?.comments);
 
-  MEDIA = data.media || [];
-  $('cViews').textContent = fmt(MEDIA.reduce((s, m) => s + (m.insights?.views || 0), 0));
-  $('cLikes').textContent = fmt(MEDIA.reduce((s, m) => s + (m.like_count || 0), 0));
-  $('cComments').textContent = fmt(MEDIA.reduce((s, m) => s + (m.comments_count || 0), 0));
+  const ins = d.accountInsights;
+  const LABELS = { reach: '📡 Reach', views: '👁️ Views', profile_views: '👤 Profile views', accounts_engaged: '🤝 Accounts engaged', total_interactions: '⚡ Total interactions', follows_and_unfollows: '➕ Follows (net)' };
+  if (ins && Object.keys(ins).length) {
+    $('insightsCard').style.display = '';
+    $('insightsList').innerHTML = Object.keys(LABELS).filter((k) => ins[k] !== undefined)
+      .map((k) => `<div class="kv"><span>${LABELS[k]}</span><b>${fmt(ins[k])}</b></div>`).join('');
+  } else { $('insightsCard').style.display = 'none'; }
 
-  if (data.accountInsights && Object.keys(data.accountInsights).length) {
-    $('insightsCard').style.display = 'block';
-    $('insights').innerHTML = Object.entries(data.accountInsights)
-      .map(([k, v]) => `<div class="kv"><span>${esc(LABELS[k] || k)}</span><b>${metricVal(k, v)}</b></div>`).join('');
+  const grid = $('mediaGrid');
+  grid.innerHTML = '';
+  const media = d.media || [];
+  $('mediaEmpty').style.display = media.length ? 'none' : '';
+  for (const m of media) {
+    const el = document.createElement('div');
+    el.className = 'media';
+    el.innerHTML = `<img src="${esc(m.thumbnail_url || m.media_url || '')}" alt="">
+      <div class="info">
+        <div>${esc((m.caption || 'Untitled').slice(0, 60))}</div>
+        <div style="margin-top:6px">👁️ ${fmt(m.views)} • ❤️ ${fmt(m.like_count)} • 💬 ${fmt(m.comments_count)}</div>
+        <div class="muted">${esc(m.media_product_type || m.media_type || '')} • ${m.timestamp ? new Date(m.timestamp).toLocaleDateString('en-GB') : ''}</div>
+        <div style="color:#f472b6; font-weight:700; margin-top:4px">Tap for full analytics →</div>
+      </div>`;
+    el.onclick = () => openMedia(m.id);
+    grid.appendChild(el);
   }
-
-  loadTracked();
-  $('mediaEmpty').style.display = MEDIA.length ? 'none' : 'block';
-  $('media').innerHTML = MEDIA.map((m, i) => {
-    const img = m.thumbnail_url || m.media_url || '';
-    const ins = m.insights || {};
-    return `<div class="mitem" onclick="openMedia(${i})">
-      ${img ? `<img src="${img}" alt="">` : ''}
-      <div class="body">
-        <div class="muted">${new Date(m.timestamp).toLocaleDateString('en-GB')} • ${esc(m.media_product_type || m.media_type || '')}</div>
-        <div>${esc((m.caption || '').slice(0, 80))}</div>
-        <div class="mnums">
-          <span>👁️ ${fmt(ins.views)}</span>
-          <span>❤️ ${fmt(m.like_count)}</span>
-          <span>💬 ${fmt(m.comments_count)}</span>
-          <span>🔁 ${fmt(ins.shares)}</span>
-          <span>🔖 ${fmt(ins.saved)}</span>
-        </div>
-        <div class="tap">📊 Tap for full analytics A to Z →</div>
-      </div>
-    </div>`;
-  }).join('');
+  showView(CURRENT_VIEW === 'accounts' || CURRENT_VIEW === 'submit' ? CURRENT_VIEW : 'dashboard');
+  loadAudience();
 }
 
-async function openMedia(i) {
-  const m = MEDIA[i];
-  if (!m) return;
-  $('modal').style.display = 'block';
-  $('modalBody').innerHTML = 'Loading full analytics...';
+async function loadAudience() {
   try {
-    const res = await fetch('/api/media/' + encodeURIComponent(m.id));
+    const res = await fetch('/api/audience?account=' + encodeURIComponent(ACTIVE || ''));
     const d = await res.json();
-    if (d.error) throw new Error(d.error);
-    const md = d.media || m;
-    const ins = d.insights || {};
-    const img = md.thumbnail_url || md.media_url || '';
+    const a = d.audience || {};
+    const has = (a.country && a.country.length) || (a.city && a.city.length) || (a.genderAge && a.genderAge.length);
+    if (!has) { $('audienceCard').style.display = 'none'; return; }
+    $('audienceCard').style.display = '';
+    let html = '';
+    if (a.country.length) html += '<h3 style="margin:8px 0 4px">Top countries</h3>' + a.country.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join('');
+    if (a.city.length) html += '<h3 style="margin:14px 0 4px">Top cities</h3>' + a.city.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join('');
+    if (a.genderAge.length) html += '<h3 style="margin:14px 0 4px">Age & gender</h3>' + a.genderAge.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join('');
+    $('audienceList').innerHTML = html;
+  } catch { $('audienceCard').style.display = 'none'; }
+}
+
+// ---------- accounts ----------
+function fillAccountSelects() {
+  const sel = $('trackAccount');
+  sel.innerHTML = ACCOUNTS.map((a) => `<option value="${esc(a.user_id)}" ${a.user_id === ACTIVE ? 'selected' : ''}>@${esc(a.username || a.user_id)}</option>`).join('');
+}
+function renderAccounts() {
+  const box = $('accountsList');
+  if (!ACCOUNTS.length) { box.innerHTML = '<p class="muted">No accounts connected yet.</p>'; return; }
+  box.innerHTML = ACCOUNTS.map((a) => `
+    <div class="acc-row">
+      <div class="acc-init">${esc((a.username || 'I').slice(0, 1).toUpperCase())}</div>
+      <div style="flex:1; min-width:160px">
+        <div style="font-weight:800">@${esc(a.username || '')}</div>
+        <div class="muted">${a.user_id === ACTIVE ? 'Showing on dashboard' : 'Connected'}</div>
+      </div>
+      <button class="btn secondary small" onclick="viewAccount('${esc(a.user_id)}')">📊 Dashboard</button>
+      <button class="btn secondary small" onclick="disconnectAccount('${esc(a.user_id)}')">Disconnect</button>
+    </div>`).join('');
+}
+window.viewAccount = (id) => { ACTIVE = id; load(); };
+window.disconnectAccount = async (id) => {
+  if (!confirm('Disconnect this account? Its tracked videos will also be removed.')) return;
+  await fetch('/auth/disconnect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: id }) });
+  ACTIVE = null;
+  load();
+};
+$('disconnectBtn').onclick = () => { if (ACTIVE) disconnectAccount(ACTIVE); };
+$('refreshBtn').onclick = () => load();
+
+// ---------- media analytics modal ----------
+async function openMedia(id) {
+  $('modalBg').style.display = 'flex';
+  $('modalBody').innerHTML = '<p class="muted">Loading full analytics…</p>';
+  try {
+    const res = await fetch('/api/media/' + encodeURIComponent(id) + '?account=' + encodeURIComponent(ACTIVE || ''));
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || 'Failed to load');
+    const m = d.media, i = d.insights || {};
     const rows = [
-      ['views', ins.views], ['reach', ins.reach], ['impressions', ins.impressions],
-      ['likes', md.like_count], ['comments', md.comments_count], ['shares', ins.shares], ['saved', ins.saved],
-      ['total_interactions', ins.total_interactions], ['engagement', ins.engagement],
-      ['ig_reels_avg_watch_time', ins.ig_reels_avg_watch_time], ['ig_reels_video_view_total_time', ins.ig_reels_video_view_total_time],
-      ['profile_visits', ins.profile_visits], ['follows', ins.follows]
-    ].filter(([, v]) => v != null);
+      ['👁️ Views', i.views ?? i.plays], ['📡 Reach', i.reach], ['👀 Impressions', i.impressions],
+      ['❤️ Likes', m.like_count], ['💬 Comments', m.comments_count],
+      ['🔁 Shares', i.shares], ['🔖 Saves', i.saved],
+      ['⚡ Total interactions', i.total_interactions], ['🤝 Engagement (likes + comments + shares + saves)', (m.like_count || 0) + (m.comments_count || 0) + (i.shares || 0) + (i.saved || 0)],
+      ['⏱️ Average watch time', i.ig_reels_avg_watch_time ? fmtMs(i.ig_reels_avg_watch_time) : undefined],
+      ['⏳ Total watch time', i.ig_reels_video_view_total_time ? fmtMs(i.ig_reels_video_view_total_time) : undefined],
+      ['👤 Profile visits from this post', i.profile_visits], ['➕ Follows from this post', i.follows],
+      ['📅 Posted', m.timestamp ? new Date(m.timestamp).toLocaleString('en-GB') : undefined],
+      ['🏷️ Type', (m.media_product_type || '') + ' ' + (m.media_type || '')],
+    ].filter((r) => r[1] !== undefined && r[1] !== null && r[1] !== '');
     const comments = (d.comments || []).map((c) => `
-      <div class="comment"><b>@${esc(c.username || '')}</b> <span class="muted">${c.timestamp ? new Date(c.timestamp).toLocaleDateString('en-GB') : ''} • ❤️ ${fmt(c.like_count || 0)}</span><br>${esc(c.text || '')}
-      ${(c.replies?.data || []).map((r) => `<div class="comment" style="margin-left:18px"><b>@${esc(r.username || '')}</b><br>${esc(r.text || '')}</div>`).join('')}
+      <div class="comment"><b>@${esc(c.username || '')}</b> <span class="muted">${c.timestamp ? new Date(c.timestamp).toLocaleString('en-GB') : ''} • ❤️ ${fmt(c.like_count)}</span><br>${esc(c.text || '')}
+      ${(c.replies?.data || []).map((r) => `<div class="comment reply"><b>@${esc(r.username || '')}</b> <span class="muted">${r.timestamp ? new Date(r.timestamp).toLocaleString('en-GB') : ''}</span><br>${esc(r.text || '')}</div>`).join('')}
       </div>`).join('');
     $('modalBody').innerHTML = `
-      ${img ? `<img class="hero" src="${img}" alt="">` : ''}
-      <h2 style="margin-top:12px">📊 Full Analytics</h2>
-      <div class="muted">${md.timestamp ? new Date(md.timestamp).toLocaleString('en-GB') : ''} • ${esc(md.media_product_type || md.media_type || '')}</div>
-      <p>${esc(md.caption || '')}</p>
-      <div class="agrid">
-        ${rows.map(([k, v]) => `<div class="stat"><b>${metricVal(k, v)}</b><span>${esc(LABELS[k] || k)}</span></div>`).join('') || '<div class="muted">Insights are not available for this post yet.</div>'}
-      </div>
-      ${md.permalink ? `<p><a href="${md.permalink}" target="_blank" rel="noopener">Open on Instagram ↗</a></p>` : ''}
-      <h2>💬 Comments (${(d.comments || []).length})</h2>
-      ${comments || '<div class="muted">No comments yet.</div>'}
-    `;
+      ${m.thumbnail_url || m.media_url ? `<img src="${esc(m.thumbnail_url || m.media_url)}" style="width:100%; max-height:320px; object-fit:cover; border-radius:12px">` : ''}
+      <p style="font-size:14px">${esc(m.caption || '')}</p>
+      ${rows.map((r) => `<div class="kv"><span>${r[0]}</span><b>${typeof r[1] === 'number' ? fmt(r[1]) : esc(r[1])}</b></div>`).join('')}
+      <div class="row"><a class="btn secondary" href="${esc(m.permalink || '#')}" target="_blank" rel="noopener">Open on Instagram</a></div>
+      <h3 style="margin-top:20px">💬 All comments (${(d.comments || []).length})</h3>
+      ${comments || '<p class="muted">No comments yet.</p>'}`;
   } catch (e) {
-    $('modalBody').innerHTML = 'Could not load analytics: ' + esc(e.message);
+    $('modalBody').innerHTML = '<p class="muted">Could not load analytics: ' + esc(e.message) + '</p>';
   }
 }
-$('modalClose').addEventListener('click', () => { $('modal').style.display = 'none'; });
-$('modal').addEventListener('click', (e) => { if (e.target === $('modal')) $('modal').style.display = 'none'; });
+$('modalClose').onclick = () => $('modalBg').style.display = 'none';
+$('modalBg').onclick = (e) => { if (e.target === $('modalBg')) $('modalBg').style.display = 'none'; };
 
-// ---------- Tracking ----------
-const plus = (n) => n == null ? '' : (n >= 0 ? '+' : '') + fmt(n);
+// ---------- submit & tracking ----------
 async function loadTracked() {
+  const box = $('trackedList');
+  const accId = $('trackAccount').value || ACTIVE || '';
   try {
-    const res = await fetch('/api/tracked');
+    const res = await fetch('/api/tracked?account=' + encodeURIComponent(accId));
     const d = await res.json();
-    if (!d.connected) return;
-    const items = d.items || [];
-    $('trackedList').innerHTML = items.length ? items.map((it) => {
-      const l = it.latest || {};
-      return `<div class="kv" style="align-items:flex-start; gap:10px">
-        <div style="display:flex; gap:10px; align-items:flex-start">
-          ${it.thumb ? `<img src="${it.thumb}" style="width:52px; height:52px; object-fit:cover; border-radius:8px" alt="">` : ''}
-          <div>
-            <div style="font-size:14px; font-weight:700">${esc((it.title || it.caption || 'Untitled video').slice(0, 60))}</div>
-            <div class="muted">👁️ ${fmt(l.views)} views • ❤️ ${fmt(l.likes)} • 💬 ${fmt(l.comments)} • 🔁 ${fmt(l.shares)} • 🔖 ${fmt(l.saved)}</div>
-            <div class="muted">Growth: last hour 👁️ ${plus(it.growth1h.views)} • total 👁️ ${plus(it.growthTotal.views)} ❤️ ${plus(it.growthTotal.likes)} 💬 ${plus(it.growthTotal.comments)}</div>
-            <div class="muted">Last counted: ${l.t ? new Date(l.t).toLocaleString('en-GB') : '-'} • auto-count every 15 min</div>
+    if (!d.connected) { box.innerHTML = '<p class="muted">Connect an account first.</p>'; return; }
+    if (!d.items.length) { box.innerHTML = '<p class="muted">No videos submitted yet for this account. Paste a link above to start.</p>'; return; }
+    box.innerHTML = d.items.map((it) => {
+      const L = it.latest || {};
+      const g = it.growth1h || {}, gt = it.growthTotal || {};
+      return `<div class="track-item">
+        ${it.thumb ? `<img src="${esc(it.thumb)}" alt="">` : ''}
+        <div style="flex:1; min-width:200px">
+          <div style="font-size:14px; font-weight:700">${esc((it.title || it.caption || 'Untitled video').slice(0, 60))}</div>
+          <div style="margin-top:4px">
+            <span class="chip">👁️ Views <b>${fmt(L.views)}</b></span>
+            <span class="chip">❤️ Likes <b>${fmt(L.likes)}</b></span>
+            <span class="chip">💬 Comments <b>${fmt(L.comments)}</b></span>
+            <span class="chip">🔁 Shares <b>${fmt(L.shares)}</b></span>
+            <span class="chip">🔖 Saves <b>${fmt(L.saved)}</b></span>
+          </div>
+          <div class="muted" style="margin-top:4px">Last hour: <span class="grow">+${fmt(g.views)} views, +${fmt(g.likes)} likes, +${fmt(g.comments)} comments</span> • Total growth: <span class="grow">+${fmt(gt.views)} views</span></div>
+          <div class="muted">Counts: ${fmt(it.counts)} • Last counted: ${it.lastAt ? new Date(it.lastAt).toLocaleString('en-GB') : '—'} • Next count at the top of the hour</div>
+          <div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap">
+            <button class="btn secondary small" onclick="refreshTrack('${it.id}', this)">🔄 Count now</button>
+            <button class="btn secondary small" onclick="openGraph('${it.id}')">📈 Graph</button>
+            <a class="btn secondary small" href="${esc(it.permalink || '#')}" target="_blank" rel="noopener">Open</a>
+            <button class="btn secondary small" onclick="stopTrack('${it.id}')">⏹ Stop</button>
           </div>
         </div>
-        <div style="display:flex; flex-direction:column; gap:6px">
-          <button class="closebtn" style="padding:7px 12px" onclick="refreshTracked('${it.id}')">↻ Count now</button>
-          <button class="closebtn" style="padding:7px 12px" onclick="openGraph('${it.id}')">📈 Graph</button>
-          <button class="closebtn" style="padding:7px 12px" onclick="removeTracked('${it.id}')">✕ Stop</button>
-        </div>
       </div>`;
-    }).join('') : '<div class="muted">No videos being tracked yet. Paste a link above to start.</div>';
-  } catch {}
-}
-async function refreshTracked(id) {
-  await fetch('/api/tracked/' + encodeURIComponent(id) + '/refresh', { method: 'POST' });
-  loadTracked();
-}
-async function removeTracked(id) {
-  await fetch('/api/tracked/' + encodeURIComponent(id), { method: 'DELETE' });
-  loadTracked();
-}
-async function openGraph(id) {
-  $('gmodal').style.display = 'block';
-  $('graphBody').innerHTML = 'Loading graph...';
-  try {
-    const res = await fetch('/api/tracked/' + encodeURIComponent(id));
-    const d = await res.json();
-    const snaps = d.item?.snapshots || [];
-    const W = 560, H = 220, P = 34;
-    const series = [
-      { k: 'views', color: '#f472b6', label: 'Views' },
-      { k: 'likes', color: '#fa7e1e', label: 'Likes' },
-      { k: 'comments', color: '#60a5fa', label: 'Comments' },
-      { k: 'shares', color: '#34d399', label: 'Shares' },
-      { k: 'saved', color: '#facc15', label: 'Saves' },
-    ];
-    const maxV = Math.max(1, ...snaps.flatMap((s) => series.map((x) => s[x.k] || 0)));
-    const t0 = snaps.length ? snaps[0].t : 0, t1 = snaps.length ? snaps[snaps.length - 1].t : 1;
-    const X = (t) => P + (t1 === t0 ? (W - 2 * P) / 2 : (W - 2 * P) * (t - t0) / (t1 - t0));
-    const Y = (v) => H - P - (H - 2 * P) * (v / maxV);
-    const lines = series.map((x) => {
-      const pts = snaps.filter((s) => s[x.k] != null).map((s) => `${X(s.t).toFixed(1)},${Y(s[x.k]).toFixed(1)}`).join(' ');
-      return pts ? `<polyline fill="none" stroke="${x.color}" stroke-width="2" points="${pts}"/>` : '';
     }).join('');
-    const dots = series.map((x) => snaps.filter((s) => s[x.k] != null).map((s) => `<circle cx="${X(s.t).toFixed(1)}" cy="${Y(s[x.k]).toFixed(1)}" r="2.5" fill="${x.color}"/>`).join('')).join('');
-    const table = [...snaps].slice(-12).reverse().map((s) => `<div class="kv"><span>${new Date(s.t).toLocaleString('en-GB')}</span><span>👁️ <b>${fmt(s.views)}</b> • ❤️ <b>${fmt(s.likes)}</b> • 💬 <b>${fmt(s.comments)}</b> • 🔁 <b>${fmt(s.shares)}</b> • 🔖 <b>${fmt(s.saved)}</b></span></div>`).join('');
-    $('graphBody').innerHTML = `
-      <h2>📈 Growth Graph</h2>
-      <div class="muted">${esc((d.item?.title || d.item?.caption || '').slice(0, 80))}</div>
-      <p>${series.map((x) => `<span style="color:${x.color}">● ${x.label}</span>`).join(' &nbsp; ')}</p>
-      ${snaps.length > 1
-        ? `<svg viewBox="0 0 ${W} ${H}" style="width:100%; background:#0f172a; border:1px solid #1f2937; border-radius:12px"><line x1="${P}" y1="${H - P}" x2="${W - P}" y2="${H - P}" stroke="#374151"/><line x1="${P}" y1="${P}" x2="${P}" y2="${H - P}" stroke="#374151"/><text x="${P}" y="${P - 10}" fill="#9ca3af" font-size="11">max ${fmt(maxV)}</text>${lines}${dots}</svg>`
-        : '<p class="muted">The graph needs at least 2 counts. The app counts automatically every 15 minutes — or tap "Count now" a few times as views grow.</p>'}
-      <h2 style="margin-top:14px">🕒 Count History</h2>
-      ${table || '<div class="muted">No counts yet.</div>'}
-      ${d.item?.permalink ? `<p><a href="${d.item.permalink}" target="_blank" rel="noopener">Open on Instagram ↗</a></p>` : ''}
-    `;
-  } catch (e) {
-    $('graphBody').innerHTML = 'Could not load graph: ' + esc(e.message);
-  }
+  } catch { box.innerHTML = '<p class="muted">Could not load tracked videos.</p>'; }
 }
-$('graphClose').addEventListener('click', () => { $('gmodal').style.display = 'none'; });
-$('gmodal').addEventListener('click', (e) => { if (e.target === $('gmodal')) $('gmodal').style.display = 'none'; });
-$('trackBtn').addEventListener('click', async () => {
+$('trackAccount').onchange = () => loadTracked();
+
+$('trackBtn').onclick = async () => {
   const url = $('trackUrl').value.trim();
-  if (!url) { $('trackMsg').textContent = 'Paste an Instagram link first.'; return; }
-  $('trackMsg').textContent = 'Finding the video on your account...';
+  const name = $('trackName').value.trim();
+  const account = $('trackAccount').value;
+  if (!url) { $('trackMsg').textContent = 'Please paste the video link first.'; return; }
+  $('trackBtn').disabled = true;
+  $('trackMsg').textContent = 'Submitting…';
   try {
-    const name = $('trackName').value.trim();
-    const res = await fetch('/api/track', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, name }) });
+    const res = await fetch('/api/track', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, name, account }) });
     const d = await res.json();
     if (!res.ok || d.error) throw new Error(d.error || 'Failed');
-    $('trackMsg').textContent = d.already ? 'This video is already submitted and being tracked.' : '✅ Submitted! Tracking started — first count taken, and the graph will keep growing every 15 minutes.';
+    $('trackMsg').textContent = d.already ? 'This video is already submitted and being tracked.' : '✅ Submitted! Tracking started — first count taken. Next counts will happen automatically every hour, on the hour.';
     $('trackUrl').value = '';
     $('trackName').value = '';
     loadTracked();
-  } catch (e) { $('trackMsg').textContent = 'Error: ' + e.message; }
-});
-setInterval(loadTracked, 60000);
+  } catch (e) { $('trackMsg').textContent = '⚠️ ' + e.message; }
+  $('trackBtn').disabled = false;
+};
 
-$('refreshBtn').addEventListener('click', () => { load(); loadTracked(); });
-$('disconnectBtn').addEventListener('click', async () => { await fetch('/auth/disconnect', { method: 'POST' }); location.reload(); });
+window.refreshTrack = async (id, btn) => {
+  btn.disabled = true; btn.textContent = 'Counting…';
+  try { await fetch('/api/tracked/' + encodeURIComponent(id) + '/refresh', { method: 'POST' }); } catch {}
+  loadTracked();
+};
+window.stopTrack = async (id) => {
+  if (!confirm('Stop tracking this video? Its count history will be deleted.')) return;
+  await fetch('/api/tracked/' + encodeURIComponent(id), { method: 'DELETE' });
+  loadTracked();
+};
+
+// ---------- growth graph: one metric at a time, hover shows hour + value ----------
+const METRICS = [
+  { k: 'views', label: '👁️ Views', color: '#f472b6' },
+  { k: 'likes', label: '❤️ Likes', color: '#fa7e1e' },
+  { k: 'comments', label: '💬 Comments', color: '#60a5fa' },
+  { k: 'shares', label: '🔁 Shares', color: '#34d399' },
+  { k: 'saved', label: '🔖 Saves', color: '#facc15' },
+];
+let GRAPH = { snaps: [], metric: 'views', title: '' };
+
+function renderGraph() {
+  const { snaps, metric } = GRAPH;
+  const meta = METRICS.find((x) => x.k === metric);
+  $('graphTabs').innerHTML = METRICS.map((x) => `<button class="gtab ${x.k === metric ? 'active' : ''}" onclick="setMetric('${x.k}')">${x.label}</button>`).join('');
+  if (snaps.length < 2) {
+    $('graphBody').innerHTML = '<p class="muted">Not enough counts yet for a graph — the first counts are taken at submission and then every hour, on the hour. Press "Count now" on the video to add a point right away.</p>';
+  } else {
+    const W = 640, H = 220, P = 34;
+    const vals = snaps.map((s) => s[metric] || 0);
+    const max = Math.max(...vals, 1), min = Math.min(...vals, 0);
+    const X = (idx) => P + (idx * (W - 2 * P)) / (snaps.length - 1);
+    const Y = (v) => H - P - ((v - min) * (H - 2 * P)) / Math.max(max - min, 1);
+    const pts = snaps.map((s, idx) => X(idx).toFixed(1) + ',' + Y(s[metric] || 0).toFixed(1)).join(' ');
+    const dots = snaps.map((s, idx) => `<circle cx="${X(idx)}" cy="${Y(s[metric] || 0)}" r="6" fill="${meta.color}" stroke="#0b1220" stroke-width="2" style="cursor:pointer" onmouseenter="gHover(${idx})" ontouchstart="gHover(${idx})"><title>${hourLabel(s.t)} — ${fmt(s[metric] || 0)}</title></circle>`).join('');
+    $('graphBody').innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%; background:#0f172a; border:1px solid #1f2937; border-radius:12px">
+      <line x1="${P}" y1="${H - P}" x2="${W - P}" y2="${H - P}" stroke="#374151"/>
+      <text x="${P}" y="18" fill="#9ca3af" font-size="12">Max: ${fmt(max)}</text>
+      <text x="${P}" y="${H - 8}" fill="#9ca3af" font-size="11">${hourLabel(snaps[0].t)}</text>
+      <text x="${W - P}" y="${H - 8}" fill="#9ca3af" font-size="11" text-anchor="end">${hourLabel(snaps[snaps.length - 1].t)}</text>
+      <polyline points="${pts}" fill="none" stroke="${meta.color}" stroke-width="2.5"/>
+      ${dots}
+    </svg>`;
+  }
+  $('graphHistory').innerHTML = [...snaps].slice(-14).reverse().map((s) => `<div class="kv"><span>${hourLabel(s.t)}</span><span>👁️ <b>${fmt(s.views)}</b> • ❤️ <b>${fmt(s.likes)}</b> • 💬 <b>${fmt(s.comments)}</b> • 🔁 <b>${fmt(s.shares)}</b> • 🔖 <b>${fmt(s.saved)}</b></span></div>`).join('') || '<p class="muted">No counts yet.</p>';
+}
+window.setMetric = (k) => { GRAPH.metric = k; renderGraph(); };
+window.gHover = (idx) => {
+  const s = GRAPH.snaps[idx];
+  if (!s) return;
+  const meta = METRICS.find((x) => x.k === GRAPH.metric);
+  $('gReadout').innerHTML = '🕒 <b>' + hourLabel(s.t) + '</b> — ' + meta.label + ': <b>' + fmt(s[GRAPH.metric] || 0) + '</b> &nbsp;•&nbsp; 👁️ ' + fmt(s.views) + ' • ❤️ ' + fmt(s.likes) + ' • 💬 ' + fmt(s.comments) + ' • 🔁 ' + fmt(s.shares) + ' • 🔖 ' + fmt(s.saved);
+};
+window.openGraph = async (id) => {
+  $('graphBg').style.display = 'flex';
+  $('graphBody').innerHTML = '<p class="muted">Loading…</p>';
+  try {
+    const res = await fetch('/api/tracked/' + encodeURIComponent(id));
+    const d = await res.json();
+    GRAPH.snaps = d.snapshots || [];
+    GRAPH.metric = 'views';
+    GRAPH.title = d.item?.title || d.item?.caption || '';
+    $('graphTitle').textContent = GRAPH.title;
+    renderGraph();
+    if (GRAPH.snaps.length) gHover(GRAPH.snaps.length - 1);
+  } catch { $('graphBody').innerHTML = '<p class="muted">Could not load the graph.</p>'; }
+};
+$('graphClose').onclick = () => $('graphBg').style.display = 'none';
+$('graphBg').onclick = (e) => { if (e.target === $('graphBg')) $('graphBg').style.display = 'none'; };
+
 load();
+setInterval(() => { if (CURRENT_VIEW === 'submit') loadTracked(); }, 60000);
 </script>
 </body>
 </html>
