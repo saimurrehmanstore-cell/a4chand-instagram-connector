@@ -236,7 +236,7 @@ function summarize(item) {
   for (const s of snaps) { if (s.t <= hourAgo) base1h = s; else break; }
   const delta = (a, b, k) => (a && b && a[k] != null && b[k] != null) ? a[k] - b[k] : null;
   return {
-    id: item.id, permalink: item.permalink, caption: item.caption, thumb: item.thumb,
+    id: item.id, title: item.title || '', permalink: item.permalink, caption: item.caption, thumb: item.thumb,
     type: item.type, addedAt: item.addedAt, snapshots: snaps.length,
     latest, firstAt: first?.t || null,
     growth1h: { views: delta(latest, base1h, 'views'), likes: delta(latest, base1h, 'likes'), comments: delta(latest, base1h, 'comments') },
@@ -263,7 +263,8 @@ app.post('/api/track', async (req, res) => {
     const existing = (db.tracked || []).find((t) => t.id === media.id);
     if (existing) return res.json({ ok: true, already: true, item: summarize(existing) });
     const item = {
-      id: media.id, permalink: media.permalink, caption: (media.caption || '').slice(0, 200),
+      id: media.id, title: String(req.body?.name || '').trim().slice(0, 120),
+      permalink: media.permalink, caption: (media.caption || '').slice(0, 200),
       thumb: media.thumbnail_url || media.media_url || '', type: media.media_product_type || media.media_type || '',
       addedAt: Date.now(), snapshots: [],
     };
