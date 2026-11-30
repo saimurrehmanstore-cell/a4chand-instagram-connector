@@ -61,6 +61,7 @@ app.get('/auth/callback', async (req, res) => {
     // Exchange code -> user access token
     const tj = await fbGet(`${GRAPH}/oauth/access_token`, null, {
       client_id: IG_ID, client_secret: IG_SECRET, code: String(code),
+      redirect_uri: redirectUri(req),
     });
     if (!tj.access_token) throw new Error('Token exchange failed');
     const userToken = tj.access_token;
