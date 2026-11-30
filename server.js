@@ -184,7 +184,14 @@ app.get('/api/me', async (req, res) => {
   if (!acc) return res.json({ connected: false, setup: !!(CLIENT_ID && CLIENT_SECRET) });
   try {
     const igId = acc.user_id;
-    const me = await fbGet(GRAPH + '/' + igId + '?fields=username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography,website', acc.token);
+    let me;
+    try {
+      me = await fbGet(GRAPH + '/' + igId + '?fields=username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography,website', acc.token);
+    } catch {
+      // Some tokens/app setups reject the account_type field — retry without it.
+      me = await fbGet(GRAPH + '/' + igId + '?fields=username,name,profile_picture_url,followers_count,follows_count,media_count,biography,website', acc.token);
+      me.account_type = 'Professional';
+    }
     const media = await fbPaged(GRAPH + '/' + igId + '/media?fields=id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count,username', acc.token, 3);
 
     let totalViews = 0, totalLikes = 0, totalComments = 0;
