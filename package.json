@@ -1,0 +1,11 @@
+{
+  "name": "a4chand-instagram-connector",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A4CHAND Instagram Connector — connect your Instagram professional account and see profile, media, views, likes, comments and insights in one dashboard.",
+  "type": "commonjs",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "express": "^4.19.2" }
+}
