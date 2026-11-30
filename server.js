@@ -129,6 +129,25 @@ app.get('/auth/callback', async (req, res) => {
 
 app.post('/auth/disconnect', (req, res) => { const db = load(); db.account = null; save(db); res.json({ ok: true }); });
 
+// Media insights — try the full metric set, then smaller sets (metrics vary by media type)
+async function fetchMediaInsights(mediaId, token) {
+  const sets = [
+    'views,reach,likes,comments,shares,saved,total_interactions,ig_reels_avg_watch_time,ig_reels_video_view_total_time,profile_visits,follows',
+    'views,reach,likes,comments,shares,saved,total_interactions',
+    'impressions,reach,likes,comments,shares,saved',
+    'impressions,reach,engagement,saved',
+  ];
+  for (const metric of sets) {
+    try {
+      const ij = await fbGet(`${GRAPH}/${mediaId}/insights`, token, { metric });
+      const out = {};
+      for (const row of ij.data || []) out[row.name] = row.values?.[0]?.value;
+      if (Object.keys(out).length) return out;
+    } catch {}
+  }
+  return null;
+}
+
 // ---------- API ----------
 app.get('/api/me', async (req, res) => {
   const db = load();
@@ -154,22 +173,43 @@ app.get('/api/me', async (req, res) => {
     } catch {}
     // Per-media insights (views etc.) — best effort, metrics vary by media type
     for (const m of media.slice(0, 12)) {
-      try {
-        const ij = await fbGet(`${GRAPH}/${m.id}/insights`, token, { metric: 'views,reach,likes,comments,shares,saved' });
-        m.insights = {};
-        for (const row of ij.data || []) m.insights[row.name] = row.values?.[0]?.value;
-      } catch { m.insights = null; }
+      m.insights = await fetchMediaInsights(m.id, token);
     }
     // Account-level insights — best effort
     let accountInsights = null;
     try {
-      const aj = await fbGet(`${GRAPH}/${igId}/insights`, token, { metric: 'reach,views,profile_views', period: 'day' });
+      const aj = await fbGet(`${GRAPH}/${igId}/insights`, token, { metric: 'reach,views,profile_views,accounts_engaged,total_interactions,follows_and_unfollows', period: 'day' });
       accountInsights = {};
       for (const row of aj.data || []) accountInsights[row.name] = row.values?.[row.values.length - 1]?.value;
     } catch {}
     res.json({ connected: true, me, media, accountInsights, tokenExpiresAt: db.account.expiresAt });
   } catch (e) {
     res.json({ connected: true, error: e.message });
+  }
+});
+
+// Full analytics for one video/post: details + all insights + comments
+app.get('/api/media/:id', async (req, res) => {
+  const db = load();
+  if (!db.account?.token) return res.json({ connected: false, setup: Boolean(IG_ID && IG_SECRET) });
+  const token = db.account.token;
+  const id = String(req.params.id).replace(/[^0-9A-Za-z_]/g, '');
+  try {
+    const media = await fbGet(`${GRAPH}/${id}`, token, {
+      fields: 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,username',
+    });
+    const insights = await fetchMediaInsights(id, token);
+    let comments = [];
+    try {
+      const cj = await fbGet(`${GRAPH}/${id}/comments`, token, {
+        fields: 'id,username,text,like_count,timestamp,replies{id,username,text,like_count,timestamp}',
+        limit: '50',
+      });
+      comments = cj.data || [];
+    } catch {}
+    res.json({ connected: true, media, insights, comments });
+  } catch (e) {
+    res.status(500).json({ connected: true, error: e.message });
   }
 });
 
