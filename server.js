@@ -18,7 +18,7 @@ const CONFIG_ID = process.env.FB_CONFIG_ID || '1478549670913868';
 const GRAPH = 'https://graph.facebook.com/v21.0';
 
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
-function load() { try { return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch { return { account: null }; } }
+function load() { try { const d = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); if (!Array.isArray(d.tracked)) d.tracked = []; return d; } catch { return { account: null, tracked: [] }; } }
 function save(db) { try { fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2)); } catch {} }
 
 function baseUrl(req) {
@@ -127,7 +127,7 @@ app.get('/auth/callback', async (req, res) => {
   }
 });
 
-app.post('/auth/disconnect', (req, res) => { const db = load(); db.account = null; save(db); res.json({ ok: true }); });
+app.post('/auth/disconnect', (req, res) => { const db = load(); db.account = null; db.tracked = []; save(db); res.json({ ok: true }); });
 
 // Media insights — try the full metric set, then smaller sets (metrics vary by media type)
 async function fetchMediaInsights(mediaId, token) {
@@ -212,6 +212,117 @@ app.get('/api/media/:id', async (req, res) => {
     res.status(500).json({ connected: true, error: e.message });
   }
 });
+
+// ---------- Video Tracking (Content-Rewards style) ----------
+async function takeSnapshot(mediaId, token) {
+  const m = await fbGet(`${GRAPH}/${mediaId}`, token, { fields: 'like_count,comments_count' });
+  const ins = (await fetchMediaInsights(mediaId, token)) || {};
+  return {
+    t: Date.now(),
+    views: ins.views ?? ins.impressions ?? null,
+    likes: m.like_count ?? ins.likes ?? null,
+    comments: m.comments_count ?? ins.comments ?? null,
+    shares: ins.shares ?? null,
+    saved: ins.saved ?? null,
+    reach: ins.reach ?? null,
+  };
+}
+function summarize(item) {
+  const snaps = item.snapshots || [];
+  const latest = snaps[snaps.length - 1] || null;
+  const first = snaps[0] || null;
+  const hourAgo = Date.now() - 3600 * 1000;
+  let base1h = first;
+  for (const s of snaps) { if (s.t <= hourAgo) base1h = s; else break; }
+  const delta = (a, b, k) => (a && b && a[k] != null && b[k] != null) ? a[k] - b[k] : null;
+  return {
+    id: item.id, permalink: item.permalink, caption: item.caption, thumb: item.thumb,
+    type: item.type, addedAt: item.addedAt, snapshots: snaps.length,
+    latest, firstAt: first?.t || null,
+    growth1h: { views: delta(latest, base1h, 'views'), likes: delta(latest, base1h, 'likes'), comments: delta(latest, base1h, 'comments') },
+    growthTotal: { views: delta(latest, first, 'views'), likes: delta(latest, first, 'likes'), comments: delta(latest, first, 'comments') },
+  };
+}
+
+app.post('/api/track', async (req, res) => {
+  const db = load();
+  if (!db.account?.token) return res.status(400).json({ error: 'Connect your Instagram account first.' });
+  const url = String(req.body?.url || '');
+  const match = url.match(/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]{5,})/);
+  if (!match) return res.status(400).json({ error: 'Please paste a valid Instagram video/post link (instagram.com/reel/... or /p/...).' });
+  const code = match[1];
+  const token = db.account.token;
+  const igId = db.account.user_id;
+  try {
+    const mj = await fbGet(`${GRAPH}/${igId}/media`, token, {
+      fields: 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count',
+      limit: '100',
+    });
+    const media = (mj.data || []).find((m) => (m.permalink || '').includes('/' + code));
+    if (!media) return res.status(404).json({ error: 'This video was not found on the connected Instagram account. Only videos of the connected account can be tracked.' });
+    const existing = (db.tracked || []).find((t) => t.id === media.id);
+    if (existing) return res.json({ ok: true, already: true, item: summarize(existing) });
+    const item = {
+      id: media.id, permalink: media.permalink, caption: (media.caption || '').slice(0, 200),
+      thumb: media.thumbnail_url || media.media_url || '', type: media.media_product_type || media.media_type || '',
+      addedAt: Date.now(), snapshots: [],
+    };
+    item.snapshots.push(await takeSnapshot(media.id, token));
+    db.tracked.push(item);
+    save(db);
+    res.json({ ok: true, item: summarize(item) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get('/api/tracked', (req, res) => {
+  const db = load();
+  if (!db.account?.token) return res.json({ connected: false, setup: Boolean(IG_ID && IG_SECRET) });
+  res.json({ connected: true, items: (db.tracked || []).map(summarize) });
+});
+
+app.get('/api/tracked/:id', (req, res) => {
+  const db = load();
+  const item = (db.tracked || []).find((t) => t.id === req.params.id);
+  if (!item) return res.status(404).json({ error: 'Not found' });
+  res.json({ connected: true, item });
+});
+
+app.post('/api/tracked/:id/refresh', async (req, res) => {
+  const db = load();
+  if (!db.account?.token) return res.status(400).json({ error: 'Not connected' });
+  const item = (db.tracked || []).find((t) => t.id === req.params.id);
+  if (!item) return res.status(404).json({ error: 'Not found' });
+  try {
+    item.snapshots.push(await takeSnapshot(item.id, db.account.token));
+    if (item.snapshots.length > 2000) item.snapshots = item.snapshots.slice(-2000);
+    save(db);
+    res.json({ ok: true, item: summarize(item) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/tracked/:id', (req, res) => {
+  const db = load();
+  db.tracked = (db.tracked || []).filter((t) => t.id !== req.params.id);
+  save(db);
+  res.json({ ok: true });
+});
+
+// Auto re-count every 15 minutes for all tracked videos
+setInterval(async () => {
+  try {
+    const db = load();
+    if (!db.account?.token || !(db.tracked || []).length) return;
+    for (const item of db.tracked) {
+      try {
+        item.snapshots.push(await takeSnapshot(item.id, db.account.token));
+        if (item.snapshots.length > 2000) item.snapshots = item.snapshots.slice(-2000);
+      } catch {}
+    }
+    save(db);
+  } catch {}
+}, 15 * 60 * 1000);
 
 // ---------- Static ----------
 app.get('/icon.svg', (req, res) => {
