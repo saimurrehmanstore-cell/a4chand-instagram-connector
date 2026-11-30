@@ -84,31 +84,23 @@ app.get('/auth/callback', async (req, res) => {
       if (page) { ig = page.instagram_business_account; pageToken = page.access_token; }
     } catch (e) { debug.push(`pages error: ${e.message}`); }
     if (!ig) {
+      const bizIds = [];
       try {
-        const biz = await fbGet(`${GRAPH}/me/businesses`, userToken, {
-          fields: `id,name,owned_instagram_accounts{${IG_FIELDS}},client_instagram_accounts{${IG_FIELDS}},instagram_accounts{${IG_FIELDS}}`,
-          limit: '50',
-        });
+        const biz = await fbGet(`${GRAPH}/me/businesses`, userToken, { fields: 'id,name', limit: '50' });
         debug.push(`businesses: ${(biz.data || []).length}`);
-        for (const b of biz.data || []) {
-          for (const key of ['owned_instagram_accounts', 'client_instagram_accounts', 'instagram_accounts']) {
-            const list = b[key]?.data || [];
-            if (list.length) { ig = list[0]; debug.push(`found via businesses.${key}`); break; }
-          }
-          if (ig) break;
-        }
-        if (!ig) {
-          for (const b of biz.data || []) {
-            for (const edge of ['owned_instagram_accounts', 'client_instagram_accounts', 'instagram_accounts']) {
-              try {
-                const ias = await fbGet(`${GRAPH}/${b.id}/${edge}`, userToken, { fields: IG_FIELDS, limit: '50' });
-                if (ias.data && ias.data.length) { ig = ias.data[0]; debug.push(`found via edge ${edge}`); break; }
-              } catch (e) { debug.push(`edge ${edge} error: ${e.message}`); }
-            }
-            if (ig) break;
-          }
-        }
+        for (const b of biz.data || []) bizIds.push(b.id);
       } catch (e) { debug.push(`businesses error: ${e.message}`); }
+      for (const extra of ['1799152947985360', '2377754179678185']) if (!bizIds.includes(extra)) bizIds.push(extra);
+      for (const bid of bizIds) {
+        for (const edge of ['owned_instagram_accounts', 'client_instagram_accounts', 'instagram_accounts']) {
+          try {
+            const ias = await fbGet(`${GRAPH}/${bid}/${edge}`, userToken, { fields: IG_FIELDS, limit: '50' });
+            debug.push(`${edge}@${bid}: ${(ias.data || []).length}`);
+            if (ias.data && ias.data.length) { ig = ias.data[0]; debug.push(`found via ${edge}`); break; }
+          } catch (e) { debug.push(`${edge}@${bid} error: ${e.message}`); }
+        }
+        if (ig) break;
+      }
     }
     if (!ig) {
       return res.status(400).send(`<html><body style="font-family:system-ui;background:#0b1220;color:#e5e7eb;padding:24px"><h2>No Instagram account found</h2><p>Your login worked, but no Instagram professional account linked to a Facebook Page was found. Please make sure:</p><p>1) Your Instagram account is Professional (Creator or Business).<br>2) It is linked to a Facebook Page (Instagram app → Settings → Accounts Center, or the Page settings → Linked accounts).</p><p>Then come back and tap Connect again.</p><p style="color:#6b7280;font-size:12px">Debug: ${debug.join(' | ')}</p><p><a style="color:#93c5fd" href="/">← Back to the app</a></p></body></html>`);
